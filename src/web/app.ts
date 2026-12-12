@@ -139,6 +139,16 @@ const APP_JS = String.raw`
     var last=parts[parts.length-1];
     if(ROUTES.indexOf(last)>=0){START=last;parts.pop()}
     else if(last==='')parts.pop();
+    // Inside the Home Assistant panel the page runs in a same-origin iframe whose
+    // address never changes; a dashboard button that opens
+    // /hassio/ingress/<slug>/discover leaves the page name in the outer address.
+    if(!START){
+      try{
+        var outer=window.parent!==window?window.parent.location.pathname.split('/'):[];
+        var page=outer[outer.length-1];
+        if(outer.indexOf('ingress')>=0&&ROUTES.indexOf(page)>=0)START=page;
+      }catch(e){}
+    }
     return parts.join('/');
   })();
   function apiUrl(path){return PREFIX+'/api'+path}
