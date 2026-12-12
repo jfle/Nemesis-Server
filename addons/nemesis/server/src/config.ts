@@ -260,6 +260,11 @@ export function publicListenerConfig(config: ServerConfig): ServerConfig {
   };
 }
 
+/** Lowercase hex SHA-256 as uppercase colon-separated pairs (AB:CD:...). */
+export function formatFingerprint(hex: string): string {
+  return (hex.toUpperCase().match(/../g) ?? []).join(':');
+}
+
 /** What paired players are told about reaching this server from outside the LAN. */
 export function remoteAccessInfo(config: ServerConfig): Record<string, unknown> | null {
   if (!config.remoteBaseUrl) return null;
@@ -269,6 +274,8 @@ export function remoteAccessInfo(config: ServerConfig): Record<string, unknown> 
     trust: tls?.trust ?? 'public-ca',
     certSha256: tls?.trust === 'pinned' ? tls.certSha256 : null,
     spkiSha256: tls?.trust === 'pinned' ? tls.spkiSha256 : null,
+    // The form the player shows before trusting the certificate: AB:CD:...
+    fingerprint: tls?.trust === 'pinned' ? formatFingerprint(tls.certSha256) : null,
     notAfter: tls?.notAfter ?? null,
   };
 }

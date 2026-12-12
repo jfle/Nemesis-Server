@@ -2226,8 +2226,10 @@ const CONSOLE_JS = `
       api('/auth/sessions'),
       api('').catch(function () { return null; }),
       api('/settings').catch(function () { return { settings: {}, updatedAt: null }; }),
-      api('/notifications').catch(function () { return { notifications: [], unreadCount: 0 }; })
+      api('/notifications').catch(function () { return { notifications: [], unreadCount: 0 }; }),
+      api('/server/remote').catch(function () { return { remote: null }; })
     ]);
+    var remoteAccess = results[6] && results[6].remote;
     state.me = results[0];
     state.profiles = results[1].profiles;
     state.sessions = results[2].sessions;
@@ -2412,7 +2414,12 @@ const CONSOLE_JS = `
             el('dt', { text: 'Instance' }), el('dd', { class: 'mono', text: serverInfo && serverInfo.instanceId ? serverInfo.instanceId : '—' }),
             el('dt', { text: 'Metadata' }), el('dd', { text: serverInfo && serverInfo.config ? serverInfo.config.metadata : '—' }),
             el('dt', { text: 'Rate limiting' }), el('dd', { text: serverInfo && serverInfo.config && serverInfo.config.rateLimit === 'disabled' ? 'disabled' : 'enabled' }),
-            el('dt', { text: 'Insecure config' }), el('dd', { text: serverInfo && serverInfo.config && serverInfo.config.allowInsecureConfig ? 'yes (development)' : 'no' })),
+            el('dt', { text: 'Insecure config' }), el('dd', { text: serverInfo && serverInfo.config && serverInfo.config.allowInsecureConfig ? 'yes (development)' : 'no' }),
+            el('dt', { text: 'Remote address' }), el('dd', { class: 'mono', text: remoteAccess ? remoteAccess.url : 'off (home network only)' }),
+            remoteAccess ? el('dt', { text: 'Certificate' }) : null,
+            remoteAccess ? el('dd', { class: 'mono', style: 'word-break:break-all', text: remoteAccess.fingerprint
+              ? 'Own certificate. Fingerprint (SHA-256): ' + remoteAccess.fingerprint
+              : 'Public certificate (Let’s Encrypt)' }) : null),
           el('p', { class: 'muted', style: 'font-size:12.5px;margin:16px 0 0' },
             'API reference: ',
             el('a', { href: API_PREFIX + '/api', target: '_blank', rel: 'noreferrer' }, '/api'),
