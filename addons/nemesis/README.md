@@ -1,26 +1,33 @@
 # Nemesis Server (Home Assistant add-on)
 
 Profile, library, viewing-history and ratings server for the
-[Nemesis player](https://github.com/), with a browser console for
+[Nemesis player](https://github.com/jfle/Nemesis), with a browser console for
 administering profiles, library items and pairing. Runs as a local
 Home Assistant add-on — no cloud account needed.
 
 ## Install
 
-1. Copy this `nemesis/` folder to `/addons/nemesis` on your Home
-   Assistant host (e.g. via the Samba / Studio Code Server share,
-   ending up as `/addons/nemesis/config.yaml`).
-2. In Home Assistant go to **Settings → Add-ons → Add-on Store**,
-   find **Nemesis Server** (it appears under local add-ons) and
-   click **Install**.
-3. The first build compiles the server inside the add-on image and
-   takes a few minutes on a Raspberry Pi. Wait for it to finish,
-   then configure the options below and press **Start**.
+1. In Home Assistant open **Settings → Add-ons → Add-on Store**, then
+   **⋮ → Repositories**, add `https://github.com/jfle/Nemesis-Server`
+   and close the dialog.
+2. Find **Nemesis Server** in the store (refresh the page if it does not
+   show yet) and click **Install**. Home Assistant builds the add-on on
+   your machine; the first build takes a few minutes on a Raspberry Pi.
+3. Press **Start**. No options are required: the add-on generates its
+   token secret, finds this host's home network address and points TV
+   pairing at its own Home Assistant panel.
+4. Open **Nemesis** in the Home Assistant sidebar. The first visit
+   creates your Nemesis account and default profile from your Home
+   Assistant user.
+5. Install the Nemesis player APK on the TV (see the player's
+   [releases](https://github.com/jfle/Nemesis/releases/latest)), open
+   **Settings → Server**, enter this Home Assistant host's address
+   (for example `192.168.1.10`, port 8787 is added for you) and pair:
+   scan the QR code with a phone signed in to Home Assistant, or open the
+   **Nemesis** panel, which lists the waiting TV, and approve it.
 
-These sources are a *local* add-on (no pre-built `image:` in
-`config.yaml`), so Home Assistant builds it on your machine from
-the `server/` subtree in this folder. Replace that subtree to
-update the server code (see *Updating*).
+Updates appear in the Add-on Store like any other add-on. Your
+database and token secret live in the add-on's `/data` and are kept.
 
 ## Configuration
 
@@ -28,8 +35,9 @@ update the server code (see *Updating*).
 | --- | --- |
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the console and library. Optional. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
-| `public_base_url` | Explicit base URL for pairing links and calendar subscriptions. Leave empty to auto-derive it from `nabu_casa_url` + the Supervisor ingress path (recommended). Set a direct URL such as `http://homeassistant.local:8787` only for LAN-only setups. |
+| `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
+| `pairing_url` | Optional. The page a TV's pairing QR code opens. Leave empty: it opens this add-on's Home Assistant panel (through Nabu Casa when set, otherwise on the home network), which signs the phone in and lists the waiting TV. |
 | `allow_insecure_config` | Start even when recommended settings are missing. For local testing only. |
 | `console_enabled` | Serve the browser console at `/`. Turn off to expose only the API. |
 | `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps Nemesis on the home network. |
@@ -111,11 +119,9 @@ database, open the console, and use **Import** to load your data.
 
 ## Updating
 
-Replace the `server/` subtree in this folder with newer server
-sources, bump `version:` in `config.yaml`, then rebuild the
-add-on (add-on page → **Rebuild** / reinstall). Your `/data`
-(database and `token_secret`) is preserved across rebuilds — only
-the image contents change.
+Home Assistant offers new versions in the Add-on Store. Your `/data`
+(database and `token_secret`) is preserved across updates and
+rebuilds; only the image contents change.
 
 ## Troubleshooting
 
@@ -126,10 +132,11 @@ the image contents change.
   which authenticates you as your HA user automatically. The direct
   port expects a Nemesis access token (console dev login on a local
   test instance, or a paired device's token).
-- **TV cannot pair:** make sure `public_base_url` points at an
-  address reachable from the TV (same LAN, correct hostname/IP and
-  port `8787`), and that port `8787/tcp` is published (it is, by
-  default).
+- **TV cannot pair:** the TV must reach this host on port `8787`
+  (same network). If the QR code opens a page you cannot sign in to,
+  open the **Nemesis** panel in Home Assistant instead: it lists the
+  waiting TV. The add-on log says which pairing link it chose; set
+  `pairing_url` to override it.
 - **Console 404s:** usually means `console_enabled` is off, or you
   are hitting a different service on port 8787.
 

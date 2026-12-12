@@ -7,10 +7,13 @@ configuration:
     description: Secret (>= 32 characters) used to sign auth tokens. Leave empty to auto-generate one on first start and persist it in the add-on's /data volume. If you set your own, keep it secret and back it up — changing it invalidates all existing logins.
   public_base_url:
     name: Public Base URL
-    description: Explicit base URL for pairing links and calendar subscriptions. Leave empty to auto-derive it from Nabu Casa URL + ingress path (recommended), or set a direct URL such as http://homeassistant.local:8787 for LAN-only pairing links.
+    description: Base URL for calendar subscriptions and the fallback pairing page. Leave empty (recommended) and the add-on uses the Nabu Casa address when set, otherwise this Home Assistant host's home network address on port 8787.
   nabu_casa_url:
     name: Nabu Casa URL
     description: Your Home Assistant Cloud remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path.
+  pairing_url:
+    name: Pairing link
+    description: Optional. The page a TV's pairing QR code opens. Leave empty and it opens this add-on's panel in Home Assistant (through Nabu Casa when set, otherwise on the home network), where you approve the TV.
   allow_insecure_config:
     name: Allow insecure configuration
     description: Allow a throwaway setup (no token secret, password-less development login). Only for local development/testing — do not enable in normal use.
