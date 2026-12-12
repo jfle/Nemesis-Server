@@ -48,7 +48,7 @@ same way.
 
 1. Install Nemesis Player on the TV: follow the player's
    [INSTALL.md](https://github.com/jfle/Nemesis/blob/main/INSTALL.md).
-2. In the player open **Settings › Server** and enter the address of your
+2. In the player open **Settings › Nemesis Server & NemeStreams** and enter the address of your
    Home Assistant machine, for example `192.168.1.10` (port `8787` is added
    for you). `homeassistant.local` also works on most networks.
 3. The TV shows a QR code and a code such as `WXYZ-4821`. Either:
@@ -123,4 +123,4 @@ profile. You only need to do this once.
 | QR code opens a page asking for a token | Open the **Nemesis** panel in Home Assistant instead and approve the TV there. If it keeps happening, set **Pairing link** in the add-on options to your Home Assistant address followed by `/` and the add-on's slug (the last part of the panel's URL). |
 | QR code page does not open on the phone | The phone must reach Home Assistant: same Wi-Fi, or Home Assistant Cloud set in **Nabu Casa URL**. |
 | Remote access does not work | The log must say `remote access: HTTPS on port 8788`. Check the router forward, and test from mobile data rather than your Wi-Fi. |
-| Pairing worked but nothing syncs away from home | Wait a few minutes for the player to renew its sign-in, or add the remote address under **Settings › Server › Remote address** in the player. |
+| Pairing worked but nothing syncs away from home | Wait a few minutes for the player to renew its sign-in, or add the remote address under **Settings › Nemesis Server & NemeStreams › Add another address for this server** in the player. |
