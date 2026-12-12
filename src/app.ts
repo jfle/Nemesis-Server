@@ -4,14 +4,15 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerDevRoutes } from './auth/routes.dev.js';
 import { registerProfileRoutes } from './auth/routes.profiles.js';
-import { describeConfig } from './config.js';
+import { describeConfig, remoteAccessInfo } from './config.js';
 import type { ServerConfig } from './config.js';
 import type { Database } from './db/types.js';
 import { registerHistoryRoutes } from './history/routes.js';
 import { registerImportRoutes } from './import/routes.js';
 import type { App, AppContext, AppEnv, TrustedIngressUser } from './http/context.js';
-import { contextMiddleware } from './http/middleware.js';
-import { FixedWindowRateLimiter, rateLimit } from './http/ratelimit.js';
+import { contextMiddleware, requireAuth } from './http/middleware.js';
+import { servicesOf } from './http/context.js';
+import { FixedWindowRateLimiter, authFailureLimit, rateLimit } from './http/ratelimit.js';
 import { registerLibraryRoutes } from './library/routes.js';
 import { registerListRoutes } from './lists/routes.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
@@ -48,7 +49,23 @@ export function buildApp(options: BuildAppOptions): App {
   const app = new Hono<AppEnv>();
 
   app.use('*', contextMiddleware(services));
-  if (options.ingressUserResolver) {
+  // The internet-facing listener is hardened in code, whatever the options
+  // say: rate limits first (before any handler runs), no ingress identity.
+  const isPublic = options.config.publicListener === true;
+  if (isPublic) {
+    const trustProxy = false;
+    const publicLimiter = new FixedWindowRateLimiter(options.config.rateLimitPublicPerMinute ?? 600);
+    const failureLimiter = new FixedWindowRateLimiter(options.config.rateLimitPublicAuthFailuresPerMinute ?? 20);
+    app.use('*', rateLimit({ limiter: publicLimiter, bucket: 'public', trustProxy }));
+    app.use('*', authFailureLimit({ limiter: failureLimiter, bucket: 'public-auth-failures', trustProxy }));
+    app.use('*', async (c, next) => {
+      await next();
+      c.header('Strict-Transport-Security', 'max-age=31536000');
+      c.header('X-Content-Type-Options', 'nosniff');
+      c.header('Referrer-Policy', 'no-referrer');
+    });
+  }
+  if (options.ingressUserResolver && !isPublic) {
     const resolveIngressUser = options.ingressUserResolver;
     app.use('*', async (c, next) => {
       const ingressUser = await resolveIngressUser(c);
@@ -148,6 +165,19 @@ export function buildApp(options: BuildAppOptions): App {
     }),
   );
 
+  if (isPublic) {
+    // Sign-in that only makes sense on the LAN or through Home Assistant.
+    const unavailable = (c: AppContext) =>
+      c.json({ error: { code: 'not_found', message: 'Route not found' }, requestId: c.get('requestId') }, 404);
+    app.all('/api/dev/*', unavailable);
+    app.all('/api/auth/ingress', unavailable);
+  }
+
+  // Where paired players can reach this server from outside the home network.
+  app.get('/api/server/remote', requireAuth(), (c) =>
+    c.json({ remote: remoteAccessInfo(servicesOf(c).config) }),
+  );
+
   // Rate limiting covers the unauthenticated and expensive endpoints. It is
   // skipped in tests, which build far more requests per second than a client.
   if (options.config.rateLimitEnabled) {
@@ -195,6 +225,7 @@ const ENDPOINTS = {
     'GET /api/auth/device/pending',
     'POST /api/auth/device/approve',
     'POST /api/auth/device/token',
+    'GET /api/server/remote',
   ],
   profiles: [
     'GET /api/profiles',

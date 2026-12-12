@@ -56,6 +56,61 @@ export interface ServerConfig {
    * deployments; the JSON service banner is returned instead.
    */
   consoleEnabled: boolean;
+  /**
+   * Address players use from outside the home network, e.g.
+   * `https://nemesis.example.dyndns.org:8788` or `https://203.0.113.7:8788`.
+   * Built from PUBLIC_HOST and PUBLIC_PORT (or REMOTE_BASE_URL). Null when
+   * remote access is not configured. Handed to paired players only.
+   */
+  remoteBaseUrl: string | null;
+  /** How players should trust the remote listener's certificate; set at startup. */
+  remoteTls?: RemoteTlsInfo | null;
+  /**
+   * Marks the hardened app served on the public HTTPS port: no dev login,
+   * no console, no ingress sign-in, rate limits always on.
+   */
+  publicListener?: boolean;
+  /** Requests per minute per client address on the public HTTPS port. */
+  rateLimitPublicPerMinute?: number;
+  /** Failed sign-ins (401 answers) per minute per client address on the public HTTPS port. */
+  rateLimitPublicAuthFailuresPerMinute?: number;
+}
+
+export interface RemoteTlsInfo {
+  /**
+   * `public-ca`: the certificate chains to a public CA (Let's Encrypt), so
+   * normal TLS validation applies. `pinned`: self-signed; the player must
+   * accept exactly the certificate whose SHA-256 is `certSha256`.
+   */
+  trust: 'public-ca' | 'pinned';
+  /** SHA-256 of the DER certificate, lowercase hex without separators. */
+  certSha256: string;
+  /** SHA-256 of the DER SubjectPublicKeyInfo, base64 (OkHttp `sha256/...` pin). */
+  spkiSha256: string;
+  /** Certificate expiry, ISO 8601. */
+  notAfter: string;
+}
+
+/**
+ * Builds the remote base URL from a host (DNS name or IP literal) and port.
+ * Returns null when the host is empty; throws on anything that is not a
+ * plain host so a typo cannot smuggle a path or credentials into the URL.
+ */
+export function buildRemoteBaseUrl(host: string | undefined, port: number): string | null {
+  let value = host?.trim() ?? '';
+  if (!value) return null;
+  value = value.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const ipv6 = value.replace(/^\[|\]$/g, '');
+  if (ipv6.includes(':')) {
+    if (!/^[0-9a-f:.]+$/i.test(ipv6)) throw new Error('PUBLIC_HOST must be a host name or IP address');
+    value = `[${ipv6.toLowerCase()}]`;
+  } else if (!/^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$/i.test(value)) {
+    throw new Error('PUBLIC_HOST must be a host name or IP address');
+  } else {
+    value = value.toLowerCase();
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PUBLIC_PORT must be 1-65535');
+  return port === 443 ? `https://${value}` : `https://${value}:${port}`;
 }
 
 const DEFAULTS = {
@@ -72,6 +127,9 @@ const DEFAULTS = {
   rateLimitAuthPerMinute: 10,
   rateLimitDevicePerMinute: 120,
   rateLimitImportPerMinute: 5,
+  rateLimitPublicPerMinute: 600,
+  rateLimitPublicAuthFailuresPerMinute: 20,
+  publicPort: 8788,
   importTmdbLookupLimit: 200,
 };
 
@@ -136,6 +194,16 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
     importTmdbLookupLimit: countFromEnv(env, 'IMPORT_TMDB_LOOKUP_LIMIT', DEFAULTS.importTmdbLookupLimit),
     trustProxy: boolFromEnv(env, 'TRUST_PROXY', false),
     consoleEnabled: boolFromEnv(env, 'NEMESIS_CONSOLE_ENABLED', true),
+    remoteBaseUrl: env.REMOTE_BASE_URL?.trim()
+      ? env.REMOTE_BASE_URL.trim().replace(/\/+$/, '')
+      : buildRemoteBaseUrl(env.PUBLIC_HOST, intFromEnv(env, 'PUBLIC_PORT', DEFAULTS.publicPort)),
+    remoteTls: null,
+    rateLimitPublicPerMinute: intFromEnv(env, 'RATE_LIMIT_PUBLIC_PER_MINUTE', DEFAULTS.rateLimitPublicPerMinute),
+    rateLimitPublicAuthFailuresPerMinute: intFromEnv(
+      env,
+      'RATE_LIMIT_PUBLIC_AUTH_FAILURES_PER_MINUTE',
+      DEFAULTS.rateLimitPublicAuthFailuresPerMinute,
+    ),
   };
 }
 
@@ -171,5 +239,36 @@ export function describeConfig(
       : 'disabled',
     allowInsecureConfig: config.allowInsecureConfig,
     console: config.consoleEnabled ? 'enabled' : 'disabled',
+    // Only whether remote access is on: the address itself goes to paired players.
+    remoteAccess: config.remoteBaseUrl ? (config.remoteTls?.trust ?? 'configured') : 'disabled',
+  };
+}
+
+/**
+ * Configuration for the app served on the public HTTPS port. Whatever the
+ * LAN listener allows, the internet-facing one never offers the dev login
+ * or the console, never trusts proxy headers, and always rate-limits.
+ */
+export function publicListenerConfig(config: ServerConfig): ServerConfig {
+  return {
+    ...config,
+    allowInsecureConfig: false,
+    consoleEnabled: false,
+    rateLimitEnabled: true,
+    trustProxy: false,
+    publicListener: true,
+  };
+}
+
+/** What paired players are told about reaching this server from outside the LAN. */
+export function remoteAccessInfo(config: ServerConfig): Record<string, unknown> | null {
+  if (!config.remoteBaseUrl) return null;
+  const tls = config.remoteTls ?? null;
+  return {
+    url: config.remoteBaseUrl,
+    trust: tls?.trust ?? 'public-ca',
+    certSha256: tls?.trust === 'pinned' ? tls.certSha256 : null,
+    spkiSha256: tls?.trust === 'pinned' ? tls.spkiSha256 : null,
+    notAfter: tls?.notAfter ?? null,
   };
 }

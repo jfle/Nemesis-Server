@@ -40,6 +40,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     importTmdbLookupLimit: 0,
     trustProxy: false,
     consoleEnabled: true,
+    remoteBaseUrl: null,
     ...overrides,
   };
 }

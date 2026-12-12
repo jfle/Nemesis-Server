@@ -32,6 +32,9 @@ update the server code (see *Updating*).
 | `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
 | `allow_insecure_config` | Start even when recommended settings are missing. For local testing only. |
 | `console_enabled` | Serve the browser console at `/`. Turn off to expose only the API. |
+| `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps Nemesis on the home network. |
+| `public_port` | External port players use from outside; your router forwards it to Home Assistant's port `8788`. Default `8788`. |
+| `ssl_certfile` / `ssl_keyfile` | Certificate and key in `/ssl` (Let's Encrypt / DuckDNS add-ons write `fullchain.pem` / `privkey.pem`). If they are missing, a self-signed certificate is generated once in `/data/tls` and players pin it. |
 
 Defaults on first start: port `8787`, database at
 `/data/nemesis.db` inside the add-on's persistent storage.
@@ -54,6 +57,27 @@ Defaults on first start: port `8787`, database at
   profile. The panel is visible to all HA users (`panel_admin: false`);
   Nemesis owner/member roles still gate sensitive actions. Direct-port
   access keeps the normal dev/token sign-in.
+
+### Remote access (DynDNS or static public IP)
+
+1. Set `public_host` to your DynDNS name or static public IP and
+   restart the add-on. The log shows `remote access: HTTPS on port 8788`.
+2. On your router, forward TCP `public_port` (default 8788) to the
+   Home Assistant machine's port `8788`.
+3. Players paired on the home network receive the remote address with
+   their tokens (already-paired players on their next token refresh)
+   and switch to it automatically when the home address is unreachable.
+
+The remote port is HTTPS only and stricter than the home port: no
+development sign-in, no browser console, no Home Assistant ingress
+sign-in, a per-address request limit, and an address that keeps failing
+sign-in is refused for a minute. Pairing new devices still happens on
+the home network or through the Home Assistant panel.
+
+With a Let's Encrypt or DuckDNS certificate in `/ssl`, players validate
+it normally and renewals are picked up without a restart. Without one,
+the add-on creates a self-signed certificate once and keeps it; players
+accept only that exact certificate (its fingerprint comes with pairing).
 
 A watchdog polls `http://[HOST]:8787/health` and restarts the
 add-on if it stops answering.

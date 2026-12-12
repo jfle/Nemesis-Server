@@ -405,6 +405,27 @@ paths:
         "410": { $ref: "#/components/responses/Gone" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /api/server/remote:
+    get:
+      tags: [auth]
+      summary: Where to reach this server from outside the home network
+      description: >-
+        Only for signed-in clients. The public HTTPS port refuses the dev
+        login, the console and Home Assistant ingress sign-in, and rate-limits
+        every client address.
+      responses:
+        "200":
+          description: Remote access details, or null when remote access is off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  remote:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/RemoteAccess" }]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   # ----------------------------------------------------------- profiles ----
   /api/profiles:
     get:
@@ -1939,6 +1960,34 @@ components:
         profiles:
           type: array
           items: { $ref: "#/components/schemas/Profile" }
+        remote:
+          description: >-
+            Returned by device pairing and refresh. Where the player can reach
+            this server from outside the home network; null when remote access
+            is off.
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/RemoteAccess" }]
+
+    RemoteAccess:
+      type: object
+      required: [url, trust]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: HTTPS base URL on the DynDNS name or static public IP, e.g. https://home.example.org:8788
+        trust:
+          type: string
+          enum: [public-ca, pinned]
+          description: >-
+            public-ca: validate the certificate normally (Let's Encrypt).
+            pinned: self-signed; accept only the certificate whose SHA-256 is
+            certSha256 (host name checks do not apply).
+        certSha256:
+          { type: string, nullable: true, description: SHA-256 of the DER certificate, lowercase hex (pinned only) }
+        spkiSha256:
+          { type: string, nullable: true, description: SHA-256 of the public key (SPKI), base64, for OkHttp sha256/ pins (pinned only) }
+        notAfter: { type: string, format: date-time, nullable: true }
 
     DeviceStart:
       type: object

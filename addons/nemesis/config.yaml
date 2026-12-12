@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.0.5"
+version: "1.1.0"
 slug: nemesis
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with browser console.
 arch:
@@ -10,6 +10,10 @@ boot: auto
 init: false
 ports:
   8787/tcp: 8787
+  8788/tcp: 8788
+ports_description:
+  8787/tcp: Home network (HTTP)
+  8788/tcp: Remote access (HTTPS) - forward this from your router
 ingress: true
 ingress_port: 8787
 panel_icon: mdi:play-box-outline
@@ -17,6 +21,7 @@ panel_title: Nemesis
 panel_admin: false
 map:
   - homeassistant_config:rw
+  - ssl
 watchdog: http://[HOST]:8787/health
 options:
   tmdb_read_token: ""
@@ -25,6 +30,10 @@ options:
   nabu_casa_url: ""
   allow_insecure_config: false
   console_enabled: true
+  public_host: ""
+  public_port: 8788
+  ssl_certfile: fullchain.pem
+  ssl_keyfile: privkey.pem
 schema:
   tmdb_read_token: password
   token_secret: password
@@ -32,3 +41,7 @@ schema:
   nabu_casa_url: str
   allow_insecure_config: bool
   console_enabled: bool
+  public_host: str
+  public_port: port
+  ssl_certfile: str
+  ssl_keyfile: str

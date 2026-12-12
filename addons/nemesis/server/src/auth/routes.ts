@@ -3,6 +3,7 @@ import { authOf, ingressUserOf, servicesOf } from '../http/context.js';
 import { readJsonBody } from '../http/body.js';
 import { requireAuth } from '../http/middleware.js';
 import { forbidden } from '../util/errors.js';
+import { remoteAccessInfo } from '../config.js';
 import { optionalString, requiredString } from '../util/validate.js';
 
 export function registerAuthRoutes(app: App): void {
@@ -10,7 +11,8 @@ export function registerAuthRoutes(app: App): void {
     const services = servicesOf(c);
     const body = await readJsonBody(c, services.config.maxBodyBytes);
     const result = await services.auth.refresh(requiredString(body, 'refreshToken', { maxLength: 512 }));
-    return c.json(result);
+    // Players already paired learn the remote address on their next refresh.
+    return c.json({ ...result, remote: remoteAccessInfo(services.config) });
   });
 
   /**
@@ -123,6 +125,6 @@ export function registerAuthRoutes(app: App): void {
         202,
       );
     }
-    return c.json(result);
+    return c.json({ ...result, remote: remoteAccessInfo(services.config) });
   });
 }

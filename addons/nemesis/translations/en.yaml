@@ -17,3 +17,15 @@ configuration:
   console_enabled:
     name: Enable browser console
     description: Serve the browser admin console at the root URL. Disable to expose only the API.
+  public_host:
+    name: Remote access host
+    description: Your DynDNS name (e.g. myhome.duckdns.org) or static public IP address. Leave empty to keep Nemesis on the home network only. When set, the add-on serves HTTPS on container port 8788 for your router to forward, and paired players are given this address.
+  public_port:
+    name: Remote access port
+    description: The port players connect to from outside, i.e. the external port your router forwards to Home Assistant's port 8788 (Network section below). Usually 8788.
+  ssl_certfile:
+    name: Certificate file
+    description: Certificate (full chain) in the Home Assistant /ssl folder, as written by the Let's Encrypt or DuckDNS add-ons. When it is missing, a self-signed certificate is created and players pin it.
+  ssl_keyfile:
+    name: Private key file
+    description: Private key for the certificate above, in the /ssl folder.

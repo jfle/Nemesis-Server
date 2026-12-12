@@ -48,6 +48,15 @@ export class FixedWindowRateLimiter {
     return { allowed: true, remaining: this.limit - bucket.count, retryAfterSeconds: 0 };
   }
 
+  /** True when `key` has used its whole budget in the current window (does not count). */
+  exhausted(key: string, now: number = Date.now()): RateLimitDecision {
+    const bucket = this.buckets.get(key);
+    if (!bucket || bucket.resetAt <= now || bucket.count < this.limit) {
+      return { allowed: true, remaining: this.limit - (bucket && bucket.resetAt > now ? bucket.count : 0), retryAfterSeconds: 0 };
+    }
+    return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
+  }
+
   /** Drops expired buckets, then the oldest ones if still over the cap. */
   private prune(now: number): void {
     for (const [key, bucket] of this.buckets) {
@@ -119,5 +128,36 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> 
 
     c.header('x-ratelimit-remaining', String(decision.remaining));
     await next();
+  };
+}
+
+function tooManyRequests(c: AppContext, retryAfterSeconds: number): Response {
+  return c.json(
+    {
+      error: {
+        code: 'too_many_requests',
+        message: 'Too many requests',
+        details: { retryAfterSeconds },
+      },
+      requestId: c.get('requestId'),
+    },
+    429,
+    { 'Retry-After': String(retryAfterSeconds) },
+  );
+}
+
+/**
+ * Counts failed sign-ins (401 answers) per client address and refuses every
+ * request from an address that used up its budget until the window resets.
+ * Access tokens cannot be guessed, but this keeps a scanner on the public
+ * port from hammering the database with bogus refresh tokens and device codes.
+ */
+export function authFailureLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const key = `${options.bucket}:${clientAddress(c, options.trustProxy)}`;
+    const state = options.limiter.exhausted(key);
+    if (!state.allowed) return tooManyRequests(c, state.retryAfterSeconds);
+    await next();
+    if (c.res.status === 401) options.limiter.consume(key);
   };
 }
