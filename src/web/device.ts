@@ -390,6 +390,7 @@ const DEVICE_JS = `
     ]));
   }
 
+  var retriedIngress = false;
   async function boot() {
     if (!state.token && !state.refresh) {
       var bootstrapped = await tryIngressBootstrap();
@@ -399,6 +400,11 @@ const DEVICE_JS = `
       await enterApprove();
     } catch (error) {
       saveTokens('', '');
+      // A stale saved session (deleted profile, expired): retry once through Home Assistant ingress.
+      if (!retriedIngress && await tryIngressBootstrap()) {
+        retriedIngress = true;
+        try { await enterApprove(); return; } catch (again) { saveTokens('', ''); renderLogin(again.message); return; }
+      }
       renderLogin(error.message);
     }
   }

@@ -2516,6 +2516,7 @@ const CONSOLE_JS = `
 
   // --------------------------------------------------------------------- boot
 
+  var retriedIngress = false;
   async function boot() {
     var hash = (location.hash || '').replace('#', '');
     if(location.pathname.endsWith('/web-player')) state.view='player';
@@ -2532,7 +2533,10 @@ const CONSOLE_JS = `
       startRealtime();
     } catch (error) {
       if (error.status === 401) {
+        // A saved session can stop working (its profile was deleted, or it expired):
+        // inside Home Assistant, sign in again through ingress instead of showing a login page.
         saveTokens('', '');
+        if (!retriedIngress && await tryIngressBootstrap()) { retriedIngress = true; return boot(); }
         renderLogin();
       } else {
         renderLogin();
