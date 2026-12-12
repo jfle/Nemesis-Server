@@ -80,27 +80,21 @@ function setFromOption(envName, optionValue) {
   }
 }
 
-/** This add-on's slug as Supervisor reports it; set by fetchSupervisorIngressPath. */
-let addonSlug = null;
-
 /**
- * This add-on's Supervisor ingress path (e.g. /api/hassio_ingress/<token>),
- * via the token-authenticated Supervisor HTTP API, falling back to the
- * local Supervisor Unix socket. Returns null when neither is reachable.
+ * GET a Supervisor API path with the add-on's token, falling back to the
+ * local Supervisor Unix socket. Returns the `data` object or null.
  */
-async function fetchSupervisorIngressPath() {
+async function supervisorGet(path) {
   const token = process.env.SUPERVISOR_TOKEN;
   if (token) {
     try {
-      const response = await fetch('http://supervisor/addons/self/info', {
+      const response = await fetch(`http://supervisor${path}`, {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(3000),
       });
       if (response.ok) {
         const body = await response.json();
-        if (typeof body?.data?.slug === 'string') addonSlug = body.data.slug;
-        const path = body?.data?.ingress_url || body?.data?.ingress_entry;
-        if (typeof path === 'string' && path.startsWith('/')) return path.replace(/\/+$/, '');
+        if (body?.data && typeof body.data === 'object') return body.data;
       }
     } catch {
       // Fall through to the socket attempt.
@@ -110,7 +104,7 @@ async function fetchSupervisorIngressPath() {
     const { request } = await import('node:http');
     return await new Promise((resolve) => {
       const req = request(
-        { socketPath: '/run/supervisor/api/supervisor.sock', path: '/addons/self/info', method: 'GET', timeout: 3000 },
+        { socketPath: '/run/supervisor/api/supervisor.sock', path, method: 'GET', timeout: 3000 },
         (res) => {
           let data = '';
           res.setEncoding('utf8');
@@ -118,9 +112,7 @@ async function fetchSupervisorIngressPath() {
           res.on('end', () => {
             try {
               const parsed = JSON.parse(data);
-              if (typeof parsed?.data?.slug === 'string') addonSlug = parsed.data.slug;
-              const path = parsed?.data?.ingress_url || parsed?.data?.ingress_entry;
-              resolve(typeof path === 'string' && path.startsWith('/') ? path.replace(/\/+$/, '') : null);
+              resolve(parsed?.data && typeof parsed.data === 'object' ? parsed.data : null);
             } catch {
               resolve(null);
             }
@@ -137,6 +129,26 @@ async function fetchSupervisorIngressPath() {
   } catch {
     return null;
   }
+}
+
+/** The host's primary IPv4 address on the home network, from Supervisor. */
+function primaryIpv4(network) {
+  const interfaces = Array.isArray(network?.interfaces) ? network.interfaces : [];
+  const ordered = [...interfaces.filter((i) => i?.primary), ...interfaces.filter((i) => !i?.primary)];
+  for (const iface of ordered) {
+    const addresses = Array.isArray(iface?.ipv4?.address) ? iface.ipv4.address : [];
+    for (const cidr of addresses) {
+      const ip = typeof cidr === 'string' ? cidr.split('/')[0] : '';
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(ip) && !ip.startsWith('127.') && !ip.startsWith('172.30.')) return ip;
+    }
+  }
+  return null;
+}
+
+/** Host port Home Assistant maps to the add-on's container port, or the container port. */
+function hostPort(selfInfo, containerPort) {
+  const mapped = selfInfo?.network?.[`${containerPort}/tcp`];
+  return Number.isInteger(mapped) && mapped > 0 ? mapped : containerPort;
 }
 
 try {
@@ -156,31 +168,58 @@ try {
   setFromOption('TMDB_READ_TOKEN', options.tmdb_read_token);
   setFromOption('PUBLIC_BASE_URL', options.public_base_url);
 
+  // Ask Supervisor about this add-on and the host, so a fresh install needs
+  // no hand-entered addresses. Nothing here is logged: the ingress path is a
+  // capability secret and the addresses are the user's.
+  const selfInfo = await supervisorGet('/addons/self/info');
+  const slug = typeof selfInfo?.slug === 'string' ? selfInfo.slug : null;
+  const ingressPathRaw = selfInfo?.ingress_url || selfInfo?.ingress_entry;
+  const ingressPath = typeof ingressPathRaw === 'string' && ingressPathRaw.startsWith('/') ? ingressPathRaw.replace(/\/+$/, '') : null;
+  const nabuOrigin = typeof options.nabu_casa_url === 'string' && options.nabu_casa_url.trim() !== ''
+    ? options.nabu_casa_url.trim().replace(/\/+$/, '')
+    : null;
+
   // Nabu Casa HTTPS: when no explicit public_base_url is set, derive it as
-  // <nabu_casa_url origin> + <this add-on's Supervisor ingress path> so
-  // pairing links, calendar subscription URLs and player connections use
-  // the encrypted Home Assistant Cloud remote-UI URL instead of LAN HTTP.
-  // The ingress path is looked up live, so it stays correct across
-  // reinstalls (tokens rotate on reinstall). The derived URL itself is
-  // never logged (the ingress token is a capability secret).
-  if (!process.env.PUBLIC_BASE_URL && typeof options.nabu_casa_url === 'string' && options.nabu_casa_url.trim() !== '') {
-    const origin = options.nabu_casa_url.trim().replace(/\/+$/, '');
-    const ingressPath = await fetchSupervisorIngressPath();
+  // <nabu_casa_url origin> + <this add-on's Supervisor ingress path>.
+  if (!process.env.PUBLIC_BASE_URL && nabuOrigin) {
     if (ingressPath) {
-      process.env.PUBLIC_BASE_URL = origin + ingressPath;
+      process.env.PUBLIC_BASE_URL = nabuOrigin + ingressPath;
       console.log('[nemesis-addon] PUBLIC_BASE_URL derived from Nabu Casa origin + Supervisor ingress path');
-      // A raw ingress URL answers 401 in a browser that has no Home Assistant
-      // ingress session (a phone that just scanned the TV's QR code). Pairing
-      // links open the add-on's panel in the HA frontend instead: it signs the
-      // user in, opens the console, and the console lists the waiting device.
-      if (addonSlug && !process.env.PAIRING_URL) {
-        process.env.PAIRING_URL = `${origin}/${addonSlug}`;
-        console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on');
-      }
     } else {
-      process.env.PUBLIC_BASE_URL = origin;
-      console.warn('[nemesis-addon] WARNING: could not read Supervisor ingress path; PUBLIC_BASE_URL set to the Nabu Casa origin only (pairing links may not route to this add-on)');
+      process.env.PUBLIC_BASE_URL = nabuOrigin;
+      console.warn('[nemesis-addon] WARNING: could not read Supervisor ingress path; PUBLIC_BASE_URL set to the Nabu Casa origin only');
     }
+  }
+
+  // Home network address of the host (needs hassio_api for /network/info).
+  const [network, core] = await Promise.all([supervisorGet('/network/info'), supervisorGet('/core/info')]);
+  const lanIp = primaryIpv4(network);
+  if (!process.env.PUBLIC_BASE_URL && lanIp) {
+    process.env.PUBLIC_BASE_URL = `http://${lanIp}:${hostPort(selfInfo, 8787)}`;
+    console.log('[nemesis-addon] PUBLIC_BASE_URL set to the home network address of this Home Assistant host');
+  }
+
+  // Pairing links (the QR code a TV shows) open this add-on's panel in Home
+  // Assistant: it signs the phone in as the Home Assistant user and the
+  // console lists the waiting device. A raw /device page on the add-on port
+  // has no browser sign-in of its own. Order: pairing_url option, Nabu Casa
+  // (works from anywhere), then Home Assistant on the home network.
+  const pairingOption = typeof options.pairing_url === 'string' ? options.pairing_url.trim().replace(/\/+$/, '') : '';
+  if (pairingOption) {
+    setIfUnset('PAIRING_URL', pairingOption);
+  } else if (slug && !process.env.PAIRING_URL) {
+    if (nabuOrigin) {
+      process.env.PAIRING_URL = `${nabuOrigin}/${slug}`;
+      console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on (Nabu Casa)');
+    } else if (lanIp) {
+      const port = Number.isInteger(core?.port) && core.port > 0 ? core.port : 8123;
+      const scheme = core?.ssl === true ? 'https' : 'http';
+      process.env.PAIRING_URL = `${scheme}://${lanIp}:${port}/${slug}`;
+      console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on (home network)');
+    }
+  }
+  if (!process.env.PAIRING_URL) {
+    console.warn('[nemesis-addon] Could not work out a Home Assistant panel link for pairing; set pairing_url in the options');
   }
 
   if (options.allow_insecure_config === true) {

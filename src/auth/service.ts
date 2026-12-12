@@ -719,7 +719,11 @@ export class AuthService {
     );
 
     const userCode = formatUserCode(normalized);
-    const pairingUrl = this.config.remoteBaseUrl ? null : this.config.pairingUrl;
+    // A Home Assistant panel link wins: it signs the phone in through Home
+    // Assistant. The /device page on the remote HTTPS port offers no browser
+    // sign-in (no console, ingress or development login there), so it is only
+    // the fallback when no panel link is known.
+    const pairingUrl = this.config.pairingUrl;
     const base = this.config.remoteBaseUrl || this.config.publicBaseUrl;
     return {
       deviceCode,

@@ -207,3 +207,22 @@ test('a CA-issued certificate is not pinned', async () => {
     await ctx.close();
   }
 });
+
+test('a Home Assistant panel link stays the pairing link when remote access is on', async () => {
+  const pairingUrl = 'http://192.0.2.10:8123/local_nemesis';
+  const ctx = await createTestContext({
+    config: { pairingUrl, remoteBaseUrl: 'https://home.example.org:8788' },
+  });
+  try {
+    const start = await jsonRequest(ctx.app, '/api/auth/device/start', {
+      method: 'POST',
+      body: { deviceName: 'Living room TV', platform: 'androidtv' },
+    });
+    assert.equal(start.status, 201);
+    // The remote /device page has no browser sign-in, so the phone must land on the HA panel.
+    assert.equal(start.body.verificationUri, pairingUrl);
+    assert.equal(start.body.verificationUriComplete, pairingUrl);
+  } finally {
+    await ctx.close();
+  }
+});
