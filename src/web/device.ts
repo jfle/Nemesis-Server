@@ -226,6 +226,15 @@ const DEVICE_JS = `
     }
   }
 
+  function pageShell(title, lead, content) {
+    return el('main', { class: 'wrap' }, el('section', { class: 'card' },
+      el('div', { class: 'brand' }, el('strong', { text: 'Nemesis' })),
+      el('h1', { text: title }), el('p', { class: 'lead', text: lead }), content));
+  }
+  function errorHost() { return el('div', { role: 'alert' }); }
+  function showError(host, message) {
+    host.replaceChildren(el('div', { class: 'error-box', text: message }));
+  }
   function renderLogin(message) {
     var errors = errorHost();
     if (message) showError(errors, message);

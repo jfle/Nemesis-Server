@@ -57,6 +57,7 @@ export async function verifyHs256(token: string, secret: string): Promise<Record
     false,
     ['verify'],
   );
+  if (bytesToBase64Url(base64UrlToBytes(decoded.signature)) !== decoded.signature) throw unauthorized('Invalid token signature');
   const valid = await crypto.subtle.verify(
     'HMAC',
     key,

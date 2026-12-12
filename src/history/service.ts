@@ -328,7 +328,7 @@ export class HistoryService {
       `SELECT * FROM viewing_events
         WHERE profile_id = ? AND media_type = ? AND tmdb_id = ?
           AND COALESCE(season, -1) = ? AND COALESCE(episode, -1) = ?
-        ORDER BY occurred_at DESC, recorded_at DESC, id DESC
+        ORDER BY occurred_at DESC, recorded_at DESC, rowid DESC
         LIMIT 1`,
       [profileId, target.mediaType, target.tmdbId, target.season ?? -1, target.episode ?? -1],
     );
@@ -530,7 +530,7 @@ export class HistoryService {
     const rows = await this.db.query<EventRow>(
       `SELECT * FROM viewing_events
         WHERE profile_id = ? AND media_type = ? AND tmdb_id = ?
-        ORDER BY occurred_at DESC, recorded_at DESC, id DESC
+        ORDER BY occurred_at DESC, recorded_at DESC, rowid DESC
         LIMIT 500`,
       [profileId, mediaType, tmdbId],
     );
@@ -684,7 +684,7 @@ const LATEST_EVENTS_CTE = `
 WITH ranked AS (
   SELECT e.*, ROW_NUMBER() OVER (
       PARTITION BY e.media_type, e.tmdb_id, COALESCE(e.season, -1), COALESCE(e.episode, -1)
-      ORDER BY e.occurred_at DESC, e.recorded_at DESC, e.id DESC
+      ORDER BY e.occurred_at DESC, e.recorded_at DESC, e.rowid DESC
     ) AS rn
     FROM viewing_events e
    WHERE e.profile_id = ?

@@ -88,6 +88,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HealthDegraded" }
 
+  /web-player:
+    get:
+      summary: Browser media player
+      security: []
+      responses:
+        '200':
+          description: Player and library console
+        '404':
+          description: Console disabled
   /device:
     get:
       tags: [auth]

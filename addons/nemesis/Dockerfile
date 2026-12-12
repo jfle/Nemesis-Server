@@ -4,7 +4,7 @@ WORKDIR /app
 
 # openssl makes the self-signed certificate for remote access when no
 # Let's Encrypt / DuckDNS certificate is available in /ssl.
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl ffmpeg
 
 COPY server/package.json server/package-lock.json ./
 RUN npm ci

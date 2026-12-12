@@ -113,6 +113,7 @@ export function buildApp(options: BuildAppOptions): App {
     c.json({ error: { code: 'not_found', message: 'Route not found' }, requestId: c.get('requestId') }, 404),
   );
 
+  app.get('/web-player', c => options.config.consoleEnabled ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig })) : c.notFound());
   app.get('/', (c) =>
     options.config.consoleEnabled
       ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig }))
@@ -175,7 +176,7 @@ export function buildApp(options: BuildAppOptions): App {
 
   // Where paired players can reach this server from outside the home network.
   app.get('/api/server/remote', requireAuth(), (c) =>
-    c.json({ remote: remoteAccessInfo(servicesOf(c).config) }),
+    c.json({ remote: remoteAccessInfo(servicesOf(c).config), fingerprint: servicesOf(c).config.remoteTls?.certSha256 ?? null }),
   );
 
   // Rate limiting covers the unauthenticated and expensive endpoints. It is

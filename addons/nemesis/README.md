@@ -132,3 +132,25 @@ the image contents change.
   default).
 - **Console 404s:** usually means `console_enabled` is off, or you
   are hitting a different service on port 8787.
+
+## Browser playback
+
+Open **Web player** in the Nemesis console or visit `/web-player` on the LAN.
+Select **Play** or **Resume** on a library title, or open a series and choose
+an episode. **Next source** switches releases. Manual file and URL playback
+are separate options.
+
+Automatic playback requires the Node server, FFmpeg and ffprobe (included in
+the add-on). Store a JSON array of direct provider manifest URLs in
+`/data/web-providers.json` inside the add-on. For standalone Node deployments,
+set `WEB_PROVIDERS` to the private file path. Restrict the file to the server
+account. Provider URLs can contain access keys. All signed-in users share the
+configured providers, so disable development login before granting access to
+other users. The source archive does not include credentials.
+
+The server converts compatible direct HTTPS sources to HLS. It supports two
+concurrent conversions. Subtitle preference is Greek, English, German, then
+French. Embedded text follows the video clock. For external captions the
+player checks file and release matches and applies timing corrections when
+multiple samples agree. Episode recaps and intros skip automatically when
+timing markers are available. Choose **Undo** to return to a skipped section.

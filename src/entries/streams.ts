@@ -1,0 +1,193 @@
+import type { App } from '../http/context.js';
+import { requireAuth } from '../http/middleware.js';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, mkdtempSync, existsSync, rmSync, readdirSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
+import { get } from 'node:https';
+import { lookup } from 'node:dns/promises';
+import { createServer, type IncomingMessage } from 'node:http';
+import ipaddr from 'ipaddr.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { captions, markers, sync, parse } from './tracks.js';
+
+const run=promisify(execFile);
+const token=()=>randomBytes(24).toString('hex');
+type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string,
+  duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:ReturnType<typeof captions>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number};
+const entries=new Map<string,Entry>();
+function clear(e:Entry){
+  e.child?.kill('SIGKILL');
+  if(e.folder)rmSync(e.folder,{recursive:true,force:true});
+  e.folder=undefined;
+}
+setInterval(()=>{for(const [k,e] of entries)if(e.expires<Date.now()){clear(e);entries.delete(k)}else if(e.child&&Date.now()-(e.lastSegment||0)>120000){clear(e);e.child=undefined}},30000).unref();
+
+// Resolve every redirect independently and pin the outgoing connection to a public address.
+async function request(raw:string,range?:string,depth=0):Promise<IncomingMessage>{
+  const u=new URL(raw);
+  if(depth>6||u.protocol!=='https:'||u.port||u.username||u.password)throw Error();
+  const {address}=await lookup(u.hostname,{family:4});
+  if(ipaddr.process(address).range()!=='unicast')throw Error();
+  const r=await new Promise<IncomingMessage>((resolve,reject)=>{
+    const req=get(u,{agent:false,family:4,lookup:(_h,_o,cb)=>cb(null,address,4),
+      headers:{'user-agent':'Mozilla/5.0 Nemesis/1.0',...(range?{range}:{})}},resolve);
+    req.setTimeout(18000,()=>req.destroy(Error()));req.on('error',reject);
+  });
+  if(r.headers.location&&[301,302,303,307,308].includes(r.statusCode!)){
+    r.destroy();return request(new URL(r.headers.location,u).href,range,depth+1);
+  }
+  if(![200,206].includes(r.statusCode!)){r.destroy();throw Error()}
+  return r;
+}
+export async function bounded(raw:string,range?:string,limit=2000000){
+  const res=await request(raw,range);
+  const chunks:Buffer[]=[];let total=0;
+  for await(const buf of res){total+=buf.length;if(total>limit)throw Error();chunks.push(buf)}
+  return {bytes:Buffer.concat(chunks),size:Number(res.headers['content-range']?.split('/')[1])};
+}
+function sourceServer(){
+  const server=createServer(async(req,res)=>{
+    const e=entries.get(req.url?.slice(1)||'');
+    if(!e){res.writeHead(404).end();return}
+    try{
+      const data=await request(e.url,req.headers.range);
+      for(const field of ['content-length','content-range','accept-ranges','content-type']){
+        if(data.headers[field])res.setHeader(field,data.headers[field]!);
+      }
+      res.statusCode=data.statusCode!;
+      res.on('close',()=>data.destroy());
+      data.on('error',()=>res.destroy());data.pipe(res);
+    }catch{res.writeHead(502).end()}
+  });
+  server.listen(0,'127.0.0.1');server.unref();return server;
+}
+function probe(e:Entry){
+  return e.probe??=(async()=>{
+    const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
+      '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg','-analyzeduration','3000000','-probesize','4000000',
+      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language','-of','json',e.local],{timeout:30000});
+    const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
+    if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
+    e.duration=duration;e.tracks=result.streams;
+    const tracks=e.tracks!.filter(t=>t.codec_type==='subtitle'&&['subrip','ass','webvtt','mov_text'].includes(t.codec_name));
+    e.nativeIndex=['ell','gre','el','eng','en','deu','ger','fra','fre'].map(l=>tracks.find(t=>t.tags?.language===l)).find(Boolean)?.index;
+  })();
+}
+const seconds=6;
+function playlist(d:number){
+  let s='#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n';
+  for(let i=0;i*seconds<d;i++)s+='#EXTINF:'+Math.min(seconds,d-i*seconds).toFixed(3)+',\n'+i+'.ts\n';
+  return s+'#EXT-X-ENDLIST\n';
+}
+async function segment(e:Entry,n:number){
+  if(!e.duration||n*seconds>=e.duration)throw Error();
+  const previous=e.latest??0;e.latest=n;e.lastSegment=Date.now();
+  if(!e.child||n<e.first!||n+3<previous||n>e.first!+3&&!existsSync(join(e.folder!,String(n-3)+'.ts'))){
+    const active=[...entries.values()].filter(x=>x.child&&x!==e);
+    if(active.length>=2)throw Error();
+    clear(e);
+    const dir=mkdtempSync(join(tmpdir(),'nemesis-'));
+    e.folder=dir;e.first=n;
+    const english=e.tracks?.find(t=>t.codec_type==='audio'&&t.tags?.language==='eng');
+    const child=spawn(process.env.FFMPEG||'ffmpeg',['-nostdin','-v','error','-protocol_whitelist','tcp,http',
+      '-ss',String(n*seconds),'-threads','2','-i',e.local,'-map','0:v:0','-map',english?'0:'+english.index:'0:a:0?',
+      '-sn','-vf','scale=min(1280\\,iw):-2,fps=24','-c:v','libx264','-preset','ultrafast','-crf','22','-threads','3',
+      '-g','144','-keyint_min','144','-sc_threshold','0','-c:a','aac','-ac','2','-b:a','160k',
+      '-output_ts_offset',String(n*seconds),'-f','hls','-hls_time','6','-start_number',String(n),'-hls_flags','temp_file',
+      '-hls_segment_filename',join(dir,'%d.ts'),join(dir,'index.m3u8'),
+      ...(e.nativeIndex===undefined?[]:['-map','0:'+e.nativeIndex,'-c:s','srt','-flush_packets','1','-f','srt',join(dir,'embedded.srt')])],{stdio:'ignore'});
+    e.child=child;
+    child.on('error',()=>{if(e.child===child)e.child=undefined});
+    let paused=false;
+    const monitor=setInterval(()=>{
+      if(e.child!==child||child.exitCode!==null||child.signalCode){clearInterval(monitor);return}
+      try{
+        const files=readdirSync(dir).filter(x=>x.endsWith('.ts'));
+        for(const f of files)if(parseInt(f)<e.latest!-3)unlinkSync(join(dir,f));
+        const ahead=files.some(x=>parseInt(x)>e.latest!+4);
+        if(paused!==ahead&&process.platform!=='win32'){child.kill(ahead?'SIGSTOP':'SIGCONT');paused=ahead}
+      }catch{clearInterval(monitor)}
+    },500);monitor.unref();
+  }
+  const dir=e.folder!,file=join(dir,n+'.ts');
+  for(let i=0;i<320&&dir===e.folder;i++){
+    if(existsSync(file))return readFileSync(file);
+    if(!e.child||e.child.exitCode!==null)break;
+    await sleep(100);
+  }
+  throw Error();
+}
+function score(label:string){
+  return (/⚡|cached|\[RD\+\]/i.test(label)?30:0)+(/1080/.test(label)?20:/720/.test(label)?15:0)+
+    (/264|avc/i.test(label)?25:0)-(/2160|4k|hdr|remux|dolby.vision/i.test(label)?50:0)-(/camrip|hdcam|telesync/i.test(label)?100:0);
+}
+export function registerStreams(app:App){
+  const server=sourceServer();
+  app.post('/api/web/play/:item',requireAuth(),async c=>{
+    const {library,metadata}=c.get('services');
+    const item=await library.getItem(c.get('auth').profileId,c.req.param('item'));
+    const type=item.mediaType;
+    const {season,episode}=await c.req.json<{season:number,episode:number}>();
+    if(type==='series'&&(!Number.isInteger(season)||!Number.isInteger(episode)||season<0||episode<1))
+      return c.json({error:{message:'Choose an episode.'}},400);
+    let id=[item.externalIds.imdb,item.externalIds.imdb_id,item.tmdbId].find(x=>/^tt\d+$/.test(x||''));
+    if(!id)id=(await metadata.details(type,item.tmdbId).catch(()=>null))?.externalIds.imdb;
+    if(!id||!/^tt\d+$/.test(id))return c.json({error:{message:'No IMDb match for this title.'}},404);
+    const key=type==='series'?id+':'+season+':'+episode:id;
+    let providers:string[];
+    try{providers=JSON.parse(readFileSync(process.env.WEB_PROVIDERS||'/data/web-providers.json','utf8'))}
+    catch{return c.json({error:{message:'No server providers configured.'}},503)}
+    const addr=server.address();if(!addr||typeof addr==='string')throw Error();
+    const groups=await Promise.all(providers.map(async manifest=>{
+      try{
+        const res=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+key+'.json',
+          {signal:AbortSignal.timeout(10500),redirect:'error'});
+        const a=(await res.json() as any).streams;
+        return Array.isArray(a)?a.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map(s=>{
+          const filename=String(s.behaviorHints?.filename||'');
+          return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' '))};
+        }):[];
+      }catch{return []}
+    }));
+    const sources:string[]=[];const seen=new Set<string>();
+    for(const source of groups.flat().sort((a,b)=>b.score-a.score)){
+      if(seen.has(source.url))continue;
+      if(entries.size>=500||sources.length>=8)break;
+      seen.add(source.url);const t=token();
+      entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+addr.port+'/'+t,expires:Date.now()+900000});
+      sources.push(t);
+    }
+    return c.json({sources});
+  });
+  app.get('/api/web/media/:ticket/:file',async c=>{
+    const ticket=c.req.param('ticket'),e=entries.get(ticket),file=c.req.param('file');
+    if(!e||e.expires<Date.now())return c.notFound();
+    c.header('Cache-Control','private, no-store');
+    e.expires=Date.now()+900000;
+    try{
+      await probe(e);
+      if(file==='index.m3u8')return c.body(playlist(e.duration!),200,{'Content-Type':'application/vnd.apple.mpegurl'});
+      if(file==='markers')return c.json(await markers(e.id,e.duration!));
+      if(file==='captions'||file==='sync'){
+        const data=await(e.subtitle??=captions(e,bounded));
+        if(file==='sync')return c.json(data.exact||!data.cues.length?{shift:0}:await(e.alignment??=sync(e,data.cues)));
+        if(data.embedded&&e.folder){
+          const path=join(e.folder,'embedded.srt'),offset=(e.first||0)*seconds;
+          const cues=existsSync(path)?parse(readFileSync(path,'utf8')).map(x=>({...x,start:x.start+offset,end:x.end+offset})):[];
+          return c.json({...data,cues});
+        }
+        return c.json(data);
+      }
+      if(/^\d{1,5}\.ts$/.test(file))return c.body(new Uint8Array(await segment(e,parseInt(file))),200,{'Content-Type':'video/mp2t'});
+      return c.notFound();
+    }catch{return c.json({error:{message:'Source unavailable'}},502)}
+  });
+  app.post('/api/web/close/:ticket',requireAuth(),c=>{
+    const t=c.req.param('ticket'),e=entries.get(t);
+    if(e){clear(e);entries.delete(t)}
+    return c.json({ok:true});
+  });
+}

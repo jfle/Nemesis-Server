@@ -1,6 +1,7 @@
+import { registerStreams } from './streams.js';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
 import type { Server as HttpsServer } from 'node:https';
 import { dirname, resolve } from 'node:path';
@@ -53,6 +54,13 @@ async function main(): Promise<void> {
         getConnInfo(c).remote.address,
       ),
   });
+  if (config.consoleEnabled) {
+    registerStreams(app);
+    for (const [path,file] of [['/hls.min.js','hls.js/dist/hls.min.js'],['/dash.min.js','dashjs/dist/legacy/umd/dash.all.min.js']] as const) {
+      const code=readFileSync(resolve(here,'../../node_modules',file),'utf8');
+      app.get(path,c=>c.body(code,200,{'Content-Type':'application/javascript','Cache-Control':'private, max-age=3600'}));
+    }
+  }
   const port = Number(process.env.PORT ?? 8787);
   const hostname = process.env.HOST ?? '0.0.0.0';
 

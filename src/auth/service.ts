@@ -719,12 +719,13 @@ export class AuthService {
     );
 
     const userCode = formatUserCode(normalized);
-    const pairingUrl = this.config.pairingUrl;
+    const pairingUrl = this.config.remoteBaseUrl ? null : this.config.pairingUrl;
+    const base = this.config.remoteBaseUrl || this.config.publicBaseUrl;
     return {
       deviceCode,
       userCode,
-      verificationUri: pairingUrl ?? `${this.config.publicBaseUrl}/device`,
-      verificationUriComplete: pairingUrl ?? `${this.config.publicBaseUrl}/device?code=${encodeURIComponent(userCode)}`,
+      verificationUri: pairingUrl ?? `${base}/device`,
+      verificationUriComplete: pairingUrl ?? `${base}/device?code=${encodeURIComponent(userCode)}`,
       interval: this.config.devicePollIntervalSeconds,
       expiresIn: this.config.deviceCodeTtlSeconds,
       expiresAt,
