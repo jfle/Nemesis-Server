@@ -47,11 +47,23 @@ async function main(): Promise<void> {
   });
 
   const services = createServices(db, config);
+  const backfillImdb = (): void => {
+    void services.importer
+      .backfillImdbIds(500)
+      .then(({ updated }) => {
+        if (updated > 0) console.log(`Added IMDb ids to ${updated} library item(s)`);
+      })
+      .catch((error: unknown) => {
+        console.error('IMDb backfill failed:', error instanceof Error ? error.message : error);
+      });
+  };
+  setTimeout(backfillImdb, 15_000).unref();
   const housekeeping = setInterval(
     () => {
       void services.auth.cleanup().catch((error: unknown) => {
         console.error('Housekeeping failed:', error instanceof Error ? error.message : error);
       });
+      backfillImdb();
     },
     6 * 60 * 60 * 1000,
   );
