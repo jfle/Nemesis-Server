@@ -6,6 +6,9 @@ import { decodeJwt, signHs256, verifyHs256 } from '../util/jwt.js';
 import { addDays, addSeconds, isPast, nowIso } from '../util/time.js';
 import type { AuthContext, Profile, ProfileRole, SessionInfo } from '../types.js';
 
+/** The development account every profile belonged to before Home Assistant sign-in. */
+const LEGACY_LOCAL_SUBJECT = 'local-user';
+
 interface ProfileRow {
   id: string;
   name: string;
@@ -199,6 +202,12 @@ export class AuthService {
    * is namespaced as the account subject (`ha:<id>`), so HA and Google
    * accounts live side by side without colliding. First ingress sign-in
    * provisions the account and its default profile, like Google login.
+   *
+   * Profiles made before Home Assistant sign-in existed belong to the local
+   * development account (`local-user`), which is where a Stremio import run
+   * from the console lands. The first Home Assistant user to sign in claims
+   * those profiles, so their library is not left behind in an account nobody
+   * can reach any more. A claimed profile is selected for this sign-in.
    */
   async loginWithHomeAssistant(input: {
     haUserId: string;
@@ -207,6 +216,7 @@ export class AuthService {
   }): Promise<LoginResult> {
     const haUserId = input.haUserId.trim();
     if (!haUserId) throw badRequest('Home Assistant user id is required');
+    await this.claimLegacyProfiles(`ha:${haUserId}`);
     return this.loginAsDev({
       sub: `ha:${haUserId}`,
       email: null,
@@ -215,6 +225,34 @@ export class AuthService {
       platform: 'ingress',
     });
   }
+
+  /**
+   * Adds [subject] as an owner of every profile owned by the legacy
+   * `local-user` account that no Home Assistant user belongs to yet, and
+   * marks it as that subject's most recently used profile. Nothing is moved
+   * or deleted: the local account keeps its membership.
+   */
+  private async claimLegacyProfiles(subject: string): Promise<void> {
+    const rows = await this.db.query<{ profile_id: string }>(
+      `SELECT m.profile_id
+         FROM profile_members m
+        WHERE m.google_sub = ? AND m.role = 'owner'
+          AND NOT EXISTS (
+            SELECT 1 FROM profile_members h WHERE h.profile_id = m.profile_id AND h.google_sub LIKE 'ha:%'
+          )`,
+      [LEGACY_LOCAL_SUBJECT],
+    );
+    if (rows.length === 0) return;
+    const now = this.nowString();
+    for (const row of rows) {
+      await this.db.execute(
+        `INSERT INTO profile_members (profile_id, google_sub, email, role, created_at, last_used_at)
+         VALUES (?, ?, NULL, 'owner', ?, ?)`,
+        [row.profile_id, subject, now, now],
+      );
+    }
+  }
+
 
   // --------------------------------------------------------------- profiles
 

@@ -103,3 +103,32 @@ test('console and device pages wire the ingress bootstrap', async () => {
     await ctx.close();
   }
 });
+
+test('the first Home Assistant user claims profiles made by the local account before HA sign-in', async () => {
+  const ctx = await createTestContext({ ingressUser: HA_USER });
+  try {
+    // A Stremio import run from the console before HA sign-in existed lands in local-user's profile.
+    const legacy = await ctx.services.auth.loginAsDev({ sub: 'local-user', name: 'My Profile' });
+    const legacyId = legacy.profile.id;
+
+    // This HA user already signed in once and got an empty profile of their own.
+    await ctx.services.auth.loginAsDev({ sub: `ha:${HA_USER.id}`, name: 'Alex Home' });
+
+    const headersIn = { 'x-nemesis-ingress': '1', 'sec-fetch-site': 'same-origin' };
+    const first = await jsonRequest(ctx.app, '/api/auth/ingress', { method: 'POST', headers: headersIn });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.profile.id, legacyId, 'the claimed profile is selected');
+    assert.equal(first.body.profiles.length, 2);
+
+    const again = await jsonRequest(ctx.app, '/api/auth/ingress', { method: 'POST', headers: headersIn });
+    assert.equal(again.body.profile.id, legacyId, 'and stays selected on later sign-ins');
+
+    // The local account keeps its membership; a second HA user does not get the claimed profile.
+    assert.equal((await ctx.services.auth.listProfiles('local-user')).length, 1);
+    const other = await ctx.services.auth.loginWithHomeAssistant({ haUserId: 'ha-user-2', displayName: 'Sam' });
+    assert.notEqual(other.profile.id, legacyId);
+    assert.equal(other.profiles.length, 1);
+  } finally {
+    await ctx.close();
+  }
+});
