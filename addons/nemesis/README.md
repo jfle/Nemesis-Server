@@ -180,3 +180,7 @@ broker credentials come from Supervisor, so there is nothing to set up.
 The broker keeps the last playback state, so restarting the add-on does not
 interrupt an automation. Limit broker access to trusted devices.
 
+
+## License and credits
+
+GPL-3.0-or-later; see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This product uses the TMDB API but is not endorsed or certified by TMDB.
