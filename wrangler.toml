@@ -1,0 +1,36 @@
+# Cloudflare Workers + D1 deployment for the Nemesis server.
+#
+#   1. npx wrangler d1 create nemesis
+#   2. paste the returned database_id below
+#   3. npx wrangler secret put TOKEN_SECRET        # >= 32 characters
+#      npx wrangler secret put TMDB_READ_TOKEN     # optional, enables metadata
+#   4. npm run db:migrate:remote
+#   5. npm run deploy:worker
+
+name = "nemesis-server"
+main = "src/entries/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Non-secret configuration. Secrets are set with `wrangler secret put`.
+[vars]
+# Set this to the public Workers/custom-domain URL; it is used in device-code
+# verification links shown to the user.
+PUBLIC_BASE_URL = "https://nemesis-server.example.workers.dev"
+# CONTINUE_WATCHING_DAYS = "90"
+# METADATA_CACHE_TTL_SECONDS = "86400"
+# ACCESS_TOKEN_TTL_SECONDS = "900"
+# REFRESH_TOKEN_TTL_DAYS = "30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nemesis"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Hourly-ish housekeeping: expires device codes, sessions and refresh tokens.
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = true

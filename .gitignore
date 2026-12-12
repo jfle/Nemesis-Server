@@ -1,0 +1,28 @@
+# Build output
+dist/
+build/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Local database and runtime state
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Cloudflare
+.wrangler/
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

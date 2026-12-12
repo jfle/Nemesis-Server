@@ -1,0 +1,19 @@
+configuration:
+  tmdb_read_token:
+    name: TMDB Read Token
+    description: TMDB API read access token, used to look up movie and TV metadata in the console and library. Optional.
+  token_secret:
+    name: Token Secret
+    description: Secret (>= 32 characters) used to sign auth tokens. Leave empty to auto-generate one on first start and persist it in the add-on's /data volume. If you set your own, keep it secret and back it up — changing it invalidates all existing logins.
+  public_base_url:
+    name: Public Base URL
+    description: Explicit base URL for pairing links and calendar subscriptions. Leave empty to auto-derive it from Nabu Casa URL + ingress path (recommended), or set a direct URL such as http://homeassistant.local:8787 for LAN-only pairing links.
+  nabu_casa_url:
+    name: Nabu Casa URL
+    description: Your Home Assistant Cloud remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path. Also register this exact origin as an Authorized JavaScript origin on your Google OAuth web client for browser sign-in.
+  allow_insecure_config:
+    name: Allow insecure configuration
+    description: Start even when Google Client ID (or other recommended settings) are missing. Only for local development/testing — do not enable in normal use.
+  console_enabled:
+    name: Enable browser console
+    description: Serve the browser admin console at the root URL. Disable to expose only the API.

@@ -1,0 +1,25 @@
+# Reverse proxy for the Nemesis server.
+#
+# Set NEMESIS_DOMAIN to the public hostname (for example nemesis.example.com).
+# Caddy obtains and renews a Let's Encrypt certificate automatically once the
+# hostname resolves to this machine and ports 80/443 are reachable.
+#
+# For a LAN-only install, use https://<ip-or-hostname> or http://localhost and
+# Caddy will fall back to its local CA.
+
+{$NEMESIS_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Security headers. The API is JSON-only and consumed by a native client.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	# Health checks should not be cached by any intermediary.
+	@health path /health
+	header @health Cache-Control "no-store"
+
+	reverse_proxy nemesis:8787
+}

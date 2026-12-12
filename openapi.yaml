@@ -1,0 +1,2270 @@
+openapi: 3.1.0
+info:
+  title: Nemesis Server
+  version: 0.1.0
+  description: |
+    Profile, library, viewing-history, rating, favorite and list API for the
+    Nemesis media player.
+
+    All `/api/*` endpoints require a Nemesis access token:
+    `Authorization: Bearer <accessToken>`.
+
+    Errors always use `{ "error": { "code", "message", "details"? }, "requestId" }`.
+    For authentication failures the precise reason is in `error.details.code`
+    (`token_expired`, `invalid_grant`, `session_revoked`, ...).
+
+    Timestamps are ISO 8601 UTC strings. Series targets carry `season` and
+    `episode`; movies ignore both.
+servers:
+  - url: http://localhost:8787
+security:
+  - bearerAuth: []
+tags:
+  - name: system
+  - name: auth
+  - name: profiles
+  - name: libraries
+  - name: viewing
+  - name: history
+  - name: ratings
+  - name: lists
+  - name: import
+  - name: metadata
+  - name: settings
+  - name: releases
+  - name: data
+
+paths:
+  /:
+    get:
+      tags: [system]
+      summary: Browser console
+      description: |
+        Returns the built-in HTML console. When `NEMESIS_CONSOLE_ENABLED=0` the
+        endpoint returns the JSON service banner instead, for API-only
+        deployments.
+      security: []
+      responses:
+        "200":
+          description: Console page, or the service banner when the console is disabled
+          content:
+            text/html:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  version: { type: string }
+                  api: { type: string, example: /api }
+                  health: { type: string, example: /health }
+
+  /health:
+    get:
+      tags: [system]
+      summary: Liveness and database probe
+      security: []
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version, time, checks]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  version: { type: string }
+                  time: { type: string, format: date-time }
+                  checks:
+                    type: object
+                    properties:
+                      database: { type: string }
+                      metadata: { type: string, enum: [configured, disabled] }
+                  uptimeCheckMs: { type: integer }
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthDegraded" }
+
+  /device:
+    get:
+      tags: [auth]
+      summary: Browser device-pairing approval page
+      description: |
+        HTML page handed to TVs as `verificationUri` by device pairing. A
+        signed-in user confirms the on-screen code here; approval calls
+        `POST /api/auth/device/approve`. Opening the page (even with
+        `?code=` prefilled) never approves by itself. Served regardless of
+        `NEMESIS_CONSOLE_ENABLED`; the password-less development login form
+        is only shown when `NEMESIS_ALLOW_INSECURE_CONFIG` is enabled.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: { type: string, maxLength: 16 }
+          description: User code to prefill in the approval form
+      responses:
+        "200":
+          description: Approval page
+          content:
+            text/html:
+              schema: { type: string }
+
+  /api:
+    get:
+      tags: [system]
+      summary: Redacted configuration and mounted route index
+      responses:
+        "200":
+          description: Endpoint index
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  version: { type: string }
+                  instanceId:
+                    {
+                      type: string,
+                      description: Stable per-installation id; clients key stored tokens by it across LAN/Cloud base URLs,
+                    }
+                  config: { type: object }
+                  endpoints: { type: object }
+
+  # --------------------------------------------------------------- auth ----
+  /api/dev/login:
+    post:
+      tags: [auth]
+      summary: Development-only login (no Google)
+      description: |
+        Creates a session for an arbitrary account id. Used by the browser
+        console and `dev-token` tooling. Answers `404` unless the server was
+        started with `NEMESIS_ALLOW_INSECURE_CONFIG=1`, so production
+        deployments expose no password-less login.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sub]
+              properties:
+                sub:
+                  {
+                    type: string,
+                    maxLength: 255,
+                    description: Stable account id used in place of the Google subject,
+                  }
+                email: { type: string, maxLength: 320 }
+                name:
+                  {
+                    type: string,
+                    maxLength: 80,
+                    description: Profile name when the account has no profile yet,
+                  }
+                profileId:
+                  {
+                    type: string,
+                    description: Sign in to this profile instead of the most recent one,
+                  }
+      responses:
+        "200":
+          description: Session created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate a refresh token
+      description: |
+        Refresh tokens are single-use. Presenting an already-rotated token is
+        treated as theft and revokes the whole session family.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: Rotated tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current session and access token
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/account:
+    delete:
+      tags: [auth]
+      summary: Delete your account footprint (owned profiles, memberships, sessions)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/ingress:
+    post:
+      tags: [auth]
+      summary: Exchange a trusted HA ingress identity for a Nemesis session
+      description: |
+        Only available when the request arrives via Home Assistant ingress
+        from the Supervisor proxy (172.30.32.2) carrying `X-Remote-User-*`
+        headers set by Supervisor; the browser must also send
+        `X-Nemesis-Ingress: 1` and a same-origin `Sec-Fetch-Site`. First
+        ingress sign-in for an HA user provisions their account and default
+        profile (subject `ha:<user-id>`). Direct-port and standalone
+        deployments always answer 403 here.
+      security: []
+      responses:
+        "200":
+          description: Session tokens and accessible profiles
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/auth/me:
+    get:
+      tags: [auth]
+      summary: Current profile, role and session
+      responses:
+        "200":
+          description: Caller identity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/Profile" }
+                  email: { type: [string, "null"] }
+                  role: { type: string, enum: [owner, member] }
+                  session:
+                    {
+                      oneOf:
+                        [
+                          { $ref: "#/components/schemas/Session" },
+                          { type: "null" },
+                        ],
+                    }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/sessions:
+    get:
+      tags: [auth]
+      summary: Sessions for the active profile
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/sessions/{sessionId}:
+    delete:
+      tags: [auth]
+      summary: Revoke one session
+      parameters:
+        - $ref: "#/components/parameters/PathSessionId"
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/auth/device/start:
+    post:
+      tags: [auth]
+      summary: Start TV/device pairing
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deviceName: { type: string, maxLength: 120 }
+                platform: { type: string, maxLength: 40 }
+      responses:
+        "201":
+          description: Device code issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceStart" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/device/approve:
+    post:
+      tags: [auth]
+      summary: Approve a device code while signed in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userCode]
+              properties:
+                userCode: { type: string, maxLength: 16, example: ABCD-1234 }
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userCode: { type: string }
+                  profileId: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/device/token:
+    post:
+      tags: [auth]
+      summary: Poll a device code for tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceCode]
+              properties:
+                deviceCode: { type: string }
+      responses:
+        "200":
+          description: Approved; tokens issued once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "202":
+          description: Still pending
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [pending] }
+                  interval: { type: integer }
+                  message: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  # ----------------------------------------------------------- profiles ----
+  /api/profiles:
+    get:
+      tags: [profiles]
+      summary: Profiles this Google account can use
+      responses:
+        "200":
+          description: Profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profiles:
+                    type: array
+                    items: { $ref: "#/components/schemas/Profile" }
+    post:
+      tags: [profiles]
+      summary: Create a profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 80 }
+                avatar: { type: string, maxLength: 2048 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/Profile" }
+
+  /api/profiles/{profileId}:
+    patch:
+      tags: [profiles]
+      summary: Rename a profile or change its avatar (owner only)
+      parameters:
+        - $ref: "#/components/parameters/PathProfileId"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 80 }
+                avatar: { type: [string, "null"], maxLength: 2048 }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/Profile" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [profiles]
+      summary: Delete a profile you own (not your only profile)
+      parameters:
+        - $ref: "#/components/parameters/PathProfileId"
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/profiles/{profileId}/members:
+    get:
+      tags: [profiles]
+      summary: Accounts that share this profile (owner only)
+      parameters:
+        - $ref: "#/components/parameters/PathProfileId"
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        googleSub: { type: string }
+                        email: { type: [string, "null"] }
+                        role: { type: string, enum: [owner, member] }
+                        createdAt: { type: string, format: date-time }
+                        lastUsedAt:
+                          { type: [string, "null"], format: date-time }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/profiles/{profileId}/members/{googleSub}:
+    delete:
+      tags: [profiles]
+      summary: Remove a member (owner only)
+      parameters:
+        - $ref: "#/components/parameters/PathProfileId"
+        - name: googleSub
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/profiles/{profileId}/invites:
+    post:
+      tags: [profiles]
+      summary: Mint a join invite (owner only)
+      parameters:
+        - $ref: "#/components/parameters/PathProfileId"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [owner, member], default: member }
+                expiresInDays:
+                  { type: integer, minimum: 1, maximum: 365, default: 14 }
+                maxUses: { type: integer, minimum: 1, maximum: 100, default: 1 }
+      responses:
+        "201":
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  role: { type: string, enum: [owner, member] }
+                  expiresAt: { type: [string, "null"], format: date-time }
+                  maxUses: { type: [integer, "null"] }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/profiles/join:
+    post:
+      tags: [profiles]
+      summary: Redeem an invite into the caller's account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, maxLength: 128 }
+      responses:
+        "201":
+          description: Joined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/Profile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+
+  # ---------------------------------------------------------- libraries ----
+  /api/libraries:
+    get:
+      tags: [libraries]
+      summary: Libraries for the active profile
+      responses:
+        "200":
+          description: Libraries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  libraries:
+                    type: array
+                    items: { $ref: "#/components/schemas/Library" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [libraries]
+      summary: Create a library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+                kind:
+                  { type: string, enum: [mixed, movie, series], default: mixed }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  library: { $ref: "#/components/schemas/Library" }
+
+  /api/libraries/{libraryId}:
+    parameters:
+      - $ref: "#/components/parameters/PathLibraryId"
+    get:
+      tags: [libraries]
+      summary: Library detail
+      responses:
+        "200":
+          description: Library
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  library: { $ref: "#/components/schemas/Library" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [libraries]
+      summary: Rename a library or change its kind
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                kind: { type: string, enum: [mixed, movie, series] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  library: { $ref: "#/components/schemas/Library" }
+    delete:
+      tags: [libraries]
+      summary: Delete a library and its items
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/libraries/{libraryId}/items:
+    parameters:
+      - $ref: "#/components/parameters/PathLibraryId"
+    get:
+      tags: [libraries]
+      summary: Paged library items
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: includeRemoved
+          in: query
+          schema: { type: boolean, default: false }
+        - name: includeHidden
+          in: query
+          schema: { type: boolean, default: false }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 200 }
+          description: Case-insensitive substring match on title/original title
+        - name: mediaType
+          in: query
+          schema: { type: string, enum: [movie, series] }
+        - name: watched
+          in: query
+          schema: { type: boolean }
+          description: Filter by latest-per-target watched state (any watched episode counts for series)
+        - name: genre
+          in: query
+          schema: { type: string, maxLength: 80 }
+          description: Case-insensitive substring match on genres
+        - name: yearMin
+          in: query
+          schema: { type: integer, minimum: 1800, maximum: 3000 }
+        - name: yearMax
+          in: query
+          schema: { type: integer, minimum: 1800, maximum: 3000 }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              [
+                added_desc,
+                added_asc,
+                updated_desc,
+                title_asc,
+                title_desc,
+                year_desc,
+                year_asc,
+                recently_watched,
+              ]
+      responses:
+        "200":
+          description: Page of items
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/LibraryItem" }
+    post:
+      tags: [libraries]
+      summary: Add an item, or update it when the target already exists
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddItemInput" }
+      responses:
+        "201":
+          description: Added or updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/library/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/PathItemId"
+    get:
+      tags: [libraries]
+      summary: Item detail with derived state
+      responses:
+        "200":
+          description: Item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [libraries]
+      summary: Update metadata fields
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 300 }
+                year: { type: integer, minimum: 1800, maximum: 3000 }
+                poster: { type: string, maxLength: 2048 }
+                background: { type: string, maxLength: 2048 }
+                overview: { type: string, maxLength: 4000 }
+                genres:
+                  type: array
+                  items: { type: string }
+                externalIds:
+                  type: object
+                  additionalProperties: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+    delete:
+      tags: [libraries]
+      summary: Soft-delete an item (history is kept)
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/library/items/{itemId}/state:
+    parameters:
+      - $ref: "#/components/parameters/PathItemId"
+    patch:
+      tags: [libraries]
+      summary: Update UI state flags
+      description: |
+        `watched` and `progress` are derived from `viewing_events` and are not
+        settable here; use the `/watched` endpoints instead.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hidden: { type: boolean }
+                noNotif: { type: boolean }
+                note: { type: [string, "null"], maxLength: 2000 }
+                sortPosition: { type: [number, "null"] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+
+  /api/library/items/{itemId}/watched:
+    parameters:
+      - $ref: "#/components/parameters/PathItemId"
+    post:
+      tags: [libraries]
+      summary: Mark watched, appending an event
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                watched: { type: boolean, default: true }
+                season: { type: integer, minimum: 0 }
+                episode: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Updated item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+    delete:
+      tags: [libraries]
+      summary: Mark unwatched, appending an event
+      responses:
+        "200":
+          description: Updated item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+
+  /api/library/items/{itemId}/dismiss:
+    parameters:
+      - $ref: "#/components/parameters/PathItemId"
+    post:
+      tags: [libraries]
+      summary: Dismiss or undismiss an item in continue watching
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dismissed: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Updated item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/LibraryItem" }
+
+  /api/library/dismissals:
+    post:
+      tags: [libraries]
+      summary: Dismiss a title that may not be in a library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/MediaTargetInput"
+                - type: object
+                  properties:
+                    dismissed: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Dismissal recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dismissed: { type: boolean }
+                  mediaType: { type: string, enum: [movie, series] }
+                  tmdbId: { type: string }
+
+  # ------------------------------------------------------------ viewing ----
+  /api/viewing/sessions:
+    post:
+      tags: [viewing]
+      summary: Start a playback session (appends a `start` event)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/MediaTargetInput"
+                - type: object
+                  properties:
+                    positionSeconds: { type: number, minimum: 0 }
+                    deviceId: { type: string, maxLength: 120 }
+                    occurredAt: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Session started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/ViewingSession" }
+                  event: { $ref: "#/components/schemas/ViewingEvent" }
+
+  /api/viewing/sessions/{sessionId}/end:
+    post:
+      tags: [viewing]
+      summary: End a session, appending `stop` or `finish`
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                positionSeconds: { type: number, minimum: 0 }
+                durationSeconds: { type: number, minimum: 0 }
+                finished: { type: boolean }
+      responses:
+        "200":
+          description: Ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/ViewingSession" }
+                  event: { $ref: "#/components/schemas/ViewingEvent" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/viewing/events:
+    post:
+      tags: [viewing]
+      summary: Append a raw viewing event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppendEventInput" }
+      responses:
+        "201":
+          description: Event appended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event: { $ref: "#/components/schemas/ViewingEvent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  # ------------------------------------------------------------ history ----
+  /api/history:
+    get:
+      tags: [history]
+      summary: Latest event per target, newest first
+      parameters:
+        - name: mediaType
+          in: query
+          schema: { type: string, enum: [movie, series] }
+        - name: watched
+          in: query
+          schema: { type: boolean }
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Page of history entries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/HistoryEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/history/continue-watching:
+    get:
+      tags: [history]
+      summary: Unfinished titles between 2% and 95% progress
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3650, default: 90 }
+      responses:
+        "200":
+          description: Continue-watching rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HistoryEntry" }
+
+  /api/history/stats:
+    get:
+      tags: [history]
+      summary: Viewing totals, activity and top titles
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3650, default: 30 }
+      responses:
+        "200":
+          description: Statistics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistoryStats" }
+
+  /api/history/{mediaType}/{tmdbId}:
+    get:
+      tags: [history]
+      summary: Every target and raw event for one title
+      parameters:
+        - name: mediaType
+          in: path
+          required: true
+          schema: { type: string, enum: [movie, series] }
+        - name: tmdbId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Media history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mediaType: { type: string, enum: [movie, series] }
+                  tmdbId: { type: string }
+                  targets:
+                    type: array
+                    items: { $ref: "#/components/schemas/HistoryEntry" }
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/ViewingEvent" }
+
+  # ------------------------------------------------------------ ratings ----
+  /api/ratings:
+    put:
+      tags: [ratings]
+      summary: Set a rating (0.5–10, rounded to half stars)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/MediaTargetInput"
+                - type: object
+                  required: [rating]
+                  properties:
+                    rating: { type: number, minimum: 0.5, maximum: 10 }
+      responses:
+        "200":
+          description: Stored rating
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rating: { $ref: "#/components/schemas/Rating" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    get:
+      tags: [ratings]
+      summary: List ratings
+      parameters:
+        - name: mediaType
+          in: query
+          schema: { type: string, enum: [movie, series] }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Ratings page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Rating" }
+
+  /api/ratings/{mediaType}/{tmdbId}:
+    parameters:
+      - $ref: "#/components/parameters/PathMediaType"
+      - $ref: "#/components/parameters/PathTmdbId"
+      - $ref: "#/components/parameters/QuerySeason"
+      - $ref: "#/components/parameters/QueryEpisode"
+    get:
+      tags: [ratings]
+      summary: One rating
+      responses:
+        "200":
+          description: Rating
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rating:
+                    {
+                      oneOf:
+                        [
+                          { $ref: "#/components/schemas/Rating" },
+                          { type: "null" },
+                        ],
+                    }
+    delete:
+      tags: [ratings]
+      summary: Remove a rating
+      responses:
+        "200":
+          description: Removal result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed: { type: boolean }
+
+  /api/favorites:
+    put:
+      tags: [ratings]
+      summary: Add a favorite (idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MediaTargetInput" }
+      responses:
+        "201":
+          description: Favorite stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  favorite: { $ref: "#/components/schemas/Favorite" }
+    get:
+      tags: [ratings]
+      summary: List favorites
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Favorites page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Favorite" }
+
+  /api/favorites/{mediaType}/{tmdbId}:
+    parameters:
+      - $ref: "#/components/parameters/PathMediaType"
+      - $ref: "#/components/parameters/PathTmdbId"
+    get:
+      tags: [ratings]
+      summary: Favorite status
+      responses:
+        "200":
+          description: Whether the title is a favorite
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  favorite: { type: boolean }
+    delete:
+      tags: [ratings]
+      summary: Remove a favorite
+      responses:
+        "200":
+          description: Removal result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed: { type: boolean }
+
+  # -------------------------------------------------------------- lists ----
+  /api/lists:
+    get:
+      tags: [lists]
+      summary: Lists for the active profile
+      responses:
+        "200":
+          description: Lists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lists:
+                    type: array
+                    items: { $ref: "#/components/schemas/ListSummary" }
+    post:
+      tags: [lists]
+      summary: Create a list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+                description: { type: string, maxLength: 1000 }
+                kind:
+                  { type: string, enum: [custom, watchlist], default: custom }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  list: { $ref: "#/components/schemas/ListSummary" }
+
+  /api/lists/{listId}:
+    parameters:
+      - $ref: "#/components/parameters/PathListId"
+    get:
+      tags: [lists]
+      summary: List detail with items in order
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  list: { $ref: "#/components/schemas/ListDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [lists]
+      summary: Rename a list or change its description
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                description: { type: [string, "null"], maxLength: 1000 }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  list: { $ref: "#/components/schemas/ListSummary" }
+    delete:
+      tags: [lists]
+      summary: Delete a list (system lists are protected)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/lists/{listId}/items:
+    parameters:
+      - $ref: "#/components/parameters/PathListId"
+    post:
+      tags: [lists]
+      summary: Append an item to a list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/MediaTargetInput"
+                - type: object
+                  properties:
+                    title: { type: string, maxLength: 300 }
+                    poster: { type: string, maxLength: 2048 }
+                    note: { type: string, maxLength: 2000 }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/ListItem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/lists/{listId}/items/{mediaType}/{tmdbId}:
+    parameters:
+      - $ref: "#/components/parameters/PathListId"
+      - $ref: "#/components/parameters/PathMediaType"
+      - $ref: "#/components/parameters/PathTmdbId"
+      - $ref: "#/components/parameters/QuerySeason"
+      - $ref: "#/components/parameters/QueryEpisode"
+    patch:
+      tags: [lists]
+      summary: Update an item's note or move it to a new position
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: [string, "null"], maxLength: 2000 }
+                position: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Updated list, or reordered items when `position` was sent
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      list: { $ref: "#/components/schemas/ListDetail" }
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/ListItem" }
+    delete:
+      tags: [lists]
+      summary: Remove an item from a list
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------- import ----
+  /api/import/stremio:
+    post:
+      tags: [import]
+      summary: Import a Stremio datastore export (one-way)
+      description: |
+        Idempotent: event ids are derived from the target, event type and
+        position, so re-importing the same export does not duplicate history.
+        When TMDB is configured, IMDb ids are resolved to TMDB ids and stored
+        with `externalIds.tmdb`, so imported titles share identity (and
+        therefore ratings and history) with items added through the API.
+        `dryRun=true` returns the counts without writing or calling TMDB.
+      parameters:
+        - name: dryRun
+          in: query
+          schema: { type: boolean, default: false }
+        - name: libraryId
+          in: query
+          description: Target library; defaults to the profile's default library
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Raw Stremio datastore export
+              additionalProperties: true
+      responses:
+        "200":
+          description: Dry-run result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  import: { $ref: "#/components/schemas/ImportResult" }
+        "201":
+          description: Import completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  import: { $ref: "#/components/schemas/ImportResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/import/jobs:
+    get:
+      tags: [import]
+      summary: Import history for the active profile
+      responses:
+        "200":
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        status:
+                          {
+                            type: string,
+                            enum: [pending, running, completed, failed],
+                          }
+                        source: { type: string }
+                        startedAt: { type: string, format: date-time }
+                        finishedAt:
+                          { type: [string, "null"], format: date-time }
+                        stats: { type: object }
+
+  # ----------------------------------------------------------- metadata ----
+  /api/metadata/status:
+    get:
+      tags: [metadata]
+      summary: Whether TMDB enrichment is configured
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  cacheTtlSeconds: { type: integer }
+
+  /api/metadata/search:
+    get:
+      tags: [metadata]
+      summary: Search TMDB
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string, maxLength: 200 }
+        - name: type
+          in: query
+          schema: { type: string, enum: [movie, series, multi], default: multi }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/MetadataSearchResult" }
+                  cached: { type: boolean }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/metadata/{mediaType}/{tmdbId}:
+    get:
+      tags: [metadata]
+      summary: TMDB details (cached)
+      parameters:
+        - $ref: "#/components/parameters/PathMediaType"
+        - $ref: "#/components/parameters/PathTmdbId"
+      responses:
+        "200":
+          description: Details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  details: { $ref: "#/components/schemas/MetadataDetails" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/metadata/series/{tmdbId}/seasons/{season}:
+    get:
+      tags: [metadata]
+      summary: Season details (cached)
+      parameters:
+        - $ref: "#/components/parameters/PathTmdbId"
+        - name: season
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Season
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  season: { type: object }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/settings:
+    get:
+      tags: [settings]
+      summary: Active profile's synced settings document
+      responses:
+        "200":
+          description: Settings (empty object when never saved)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { type: object }
+                  updatedAt: { type: [string, "null"], format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [settings]
+      summary: Replace the active profile's settings document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings: { type: object }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { type: object }
+                  updatedAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [settings]
+      summary: Shallow-merge settings (null deletes a key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings: { type: object }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { type: object }
+                  updatedAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/export:
+    get:
+      tags: [data]
+      summary: Full JSON export of accessible profiles and active-profile data
+      description: |
+        Includes profiles, libraries with items, history targets and
+        continue-watching, ratings, favorites, lists, settings and import
+        jobs for the active profile. Sessions, tokens and other members'
+        identifiers are never included.
+      responses:
+        "200":
+          description: Export bundle
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/events:
+    get:
+      tags: [data]
+      summary: Server-Sent Events change feed for the active profile
+      description: |
+        Emits `ready`, then `change` whenever library, history, list,
+        settings or notification state for the active profile changes.
+        Clients re-fetch affected views on `change`.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/calendar:
+    get:
+      tags: [releases]
+      summary: Upcoming episode releases for library series
+      description: |
+        Bearer-authenticated, or via a scoped calendar token (`ct`, see
+        `/api/calendar/subscription`) for external calendar clients.
+        `format=ics` returns an iCalendar feed.
+      security: []
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, ics], default: json }
+        - name: ct
+          in: query
+          schema: { type: string }
+          description: Scoped calendar subscription token
+      responses:
+        "200":
+          description: Release events (JSON) or iCalendar feed
+          content:
+            application/json:
+              schema: { type: object }
+            text/calendar:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/calendar/subscription:
+    get:
+      tags: [releases]
+      summary: Scoped calendar subscription URL for the active profile
+      responses:
+        "200":
+          description: Subscription URL and expiry
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications:
+    get:
+      tags: [releases]
+      summary: New-episode notifications (generated on read)
+      parameters:
+        - name: unread
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Notifications with unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications: { type: array, items: { type: object } }
+                  unreadCount: { type: integer }
+                  created: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications/read-all:
+    post:
+      tags: [releases]
+      summary: Mark all notifications read
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications/{notificationId}/read:
+    post:
+      tags: [releases]
+      summary: Mark one notification read
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notification: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    PathProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema: { type: string }
+    PathLibraryId:
+      name: libraryId
+      in: path
+      required: true
+      schema: { type: string }
+    PathItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { type: string }
+    PathListId:
+      name: listId
+      in: path
+      required: true
+      schema: { type: string }
+    PathSessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string }
+    PathMediaType:
+      name: mediaType
+      in: path
+      required: true
+      schema: { type: string, enum: [movie, series] }
+    PathTmdbId:
+      name: tmdbId
+      in: path
+      required: true
+      schema: { type: string }
+    QuerySeason:
+      name: season
+      in: query
+      description: Season number for series targets
+      schema: { type: integer, minimum: 0 }
+    QueryEpisode:
+      name: episode
+      in: query
+      description: Episode number for series targets
+      schema: { type: integer, minimum: 0 }
+
+  responses:
+    TooManyRequests:
+      description: Client exceeded its request budget
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema: { type: string }
+        X-RateLimit-Remaining:
+          description: Requests left in the current window
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing, expired or revoked credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The caller cannot access that resource
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Gone:
+      description: Expired or exhausted credential
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServiceUnavailable:
+      description: Optional subsystem not configured
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: object
+              additionalProperties: true
+        requestId: { type: string }
+
+    HealthDegraded:
+      type: object
+      properties:
+        status: { type: string, enum: [degraded] }
+        version: { type: string }
+        time: { type: string, format: date-time }
+        checks:
+          type: object
+          properties:
+            database: { type: string }
+            metadata: { type: string }
+        uptimeCheckMs: { type: integer }
+
+    Profile:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatar: { type: [string, "null"] }
+        isDefault: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Session:
+      type: object
+      properties:
+        id: { type: string }
+        deviceName: { type: [string, "null"] }
+        platform: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+        current: { type: boolean }
+
+    LoginResult:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn:
+          { type: integer, description: Access token lifetime in seconds }
+        refreshExpiresIn: { type: integer }
+        sessionId: { type: string }
+        profile: { $ref: "#/components/schemas/Profile" }
+        session: { $ref: "#/components/schemas/Session" }
+        profiles:
+          type: array
+          items: { $ref: "#/components/schemas/Profile" }
+
+    DeviceStart:
+      type: object
+      properties:
+        deviceCode: { type: string }
+        userCode: { type: string, example: ABCD-1234 }
+        verificationUri: { type: string, format: uri }
+        verificationUriComplete: { type: string, format: uri }
+        interval: { type: integer }
+        expiresIn: { type: integer }
+        expiresAt: { type: string, format: date-time }
+
+    PageInfo:
+      type: object
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        hasMore: { type: boolean }
+
+    MediaTargetInput:
+      type: object
+      required: [mediaType, tmdbId]
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: integer, minimum: 0 }
+        episode: { type: integer, minimum: 0 }
+
+    Library:
+      type: object
+      properties:
+        id: { type: string }
+        profileId: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [mixed, movie, series] }
+        isDefault: { type: boolean }
+        itemCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    AddItemInput:
+      type: object
+      required: [mediaType, tmdbId, title]
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 300 }
+        originalTitle: { type: string, maxLength: 300 }
+        year: { type: integer, minimum: 1800, maximum: 3000 }
+        poster: { type: string, maxLength: 2048 }
+        background: { type: string, maxLength: 2048 }
+        overview: { type: string, maxLength: 4000 }
+        runtimeMinutes: { type: number, minimum: 0, maximum: 1000 }
+        genres:
+          type: array
+          items: { type: string }
+        externalIds:
+          type: object
+          additionalProperties: { type: string }
+
+    ItemState:
+      type: object
+      description: Watch state is derived from `viewing_events`.
+      properties:
+        watched: { type: boolean }
+        progress: { type: [number, "null"], minimum: 0, maximum: 1 }
+        playheadSeconds: { type: [number, "null"] }
+        lastWatchedAt: { type: [string, "null"], format: date-time }
+        hidden: { type: boolean }
+        noNotif: { type: boolean }
+        dismissed: { type: boolean }
+        dismissedAt: { type: [string, "null"], format: date-time }
+        note: { type: [string, "null"] }
+        sortPosition: { type: [number, "null"] }
+
+    LibraryItem:
+      type: object
+      properties:
+        id: { type: string }
+        libraryId: { type: string }
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        title: { type: string }
+        originalTitle: { type: [string, "null"] }
+        year: { type: [integer, "null"] }
+        poster: { type: [string, "null"] }
+        background: { type: [string, "null"] }
+        overview: { type: [string, "null"] }
+        runtimeMinutes: { type: [number, "null"] }
+        genres:
+          type: array
+          items: { type: string }
+        externalIds:
+          type: object
+          additionalProperties: { type: string }
+        addedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        removedAt: { type: [string, "null"], format: date-time }
+        state: { $ref: "#/components/schemas/ItemState" }
+
+    ViewingEvent:
+      type: object
+      properties:
+        id: { type: string }
+        profileId: { type: string }
+        sessionId: { type: [string, "null"] }
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: [integer, "null"] }
+        episode: { type: [integer, "null"] }
+        eventType:
+          type: string
+          enum:
+            [start, progress, pause, resume, stop, finish, watched, unwatched]
+        positionSeconds: { type: [number, "null"] }
+        durationSeconds: { type: [number, "null"] }
+        occurredAt: { type: string, format: date-time }
+        recordedAt: { type: string, format: date-time }
+        source: { type: string, enum: [player, manual, import, api] }
+        deviceId: { type: [string, "null"] }
+        payload: {}
+
+    AppendEventInput:
+      allOf:
+        - $ref: "#/components/schemas/MediaTargetInput"
+        - type: object
+          required: [eventType]
+          properties:
+            eventType:
+              type: string
+              enum:
+                [
+                  start,
+                  progress,
+                  pause,
+                  resume,
+                  stop,
+                  finish,
+                  watched,
+                  unwatched,
+                ]
+            positionSeconds: { type: number, minimum: 0 }
+            durationSeconds: { type: number, minimum: 0 }
+            occurredAt: { type: string, format: date-time }
+            source:
+              {
+                type: string,
+                enum: [player, manual, import, api],
+                default: player,
+              }
+            deviceId: { type: string, maxLength: 120 }
+            sessionId: { type: string, maxLength: 64 }
+            payload: {}
+
+    ViewingSession:
+      type: object
+      properties:
+        id: { type: string }
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: [integer, "null"] }
+        episode: { type: [integer, "null"] }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        finished: { type: boolean }
+
+    HistoryEntry:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: [integer, "null"] }
+        episode: { type: [integer, "null"] }
+        eventType:
+          type: string
+          enum:
+            [start, progress, pause, resume, stop, finish, watched, unwatched]
+        watched: { type: boolean }
+        inProgress: { type: boolean }
+        progress: { type: [number, "null"], minimum: 0, maximum: 1 }
+        playheadSeconds: { type: [number, "null"] }
+        durationSeconds: { type: [number, "null"] }
+        plays: { type: integer }
+        firstSeenAt: { type: string, format: date-time }
+        lastWatchedAt: { type: string, format: date-time }
+        source: { type: string, enum: [player, manual, import, api] }
+        sessionId: { type: [string, "null"] }
+
+    HistoryStats:
+      type: object
+      properties:
+        generatedAt: { type: string, format: date-time }
+        windowDays: { type: integer }
+        totals:
+          type: object
+          properties:
+            events: { type: integer }
+            targets: { type: integer }
+            watchedTargets: { type: integer }
+            inProgressTargets: { type: integer }
+            movieTargets: { type: integer }
+            seriesTargets: { type: integer }
+            watchedMinutes: { type: integer }
+        activity:
+          type: array
+          items:
+            type: object
+            properties:
+              day: { type: string }
+              events: { type: integer }
+              targets: { type: integer }
+        topTitles:
+          type: array
+          items:
+            type: object
+            properties:
+              mediaType: { type: string, enum: [movie, series] }
+              tmdbId: { type: string }
+              plays: { type: integer }
+              minutes: { type: integer }
+        firstEventAt: { type: [string, "null"], format: date-time }
+        lastEventAt: { type: [string, "null"], format: date-time }
+
+    Rating:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: [integer, "null"] }
+        episode: { type: [integer, "null"] }
+        rating: { type: number, minimum: 0.5, maximum: 10 }
+        ratedAt: { type: string, format: date-time }
+
+    Favorite:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    ListSummary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        kind: { type: string }
+        isSystem: { type: boolean }
+        itemCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ListItem:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, series] }
+        tmdbId: { type: string }
+        season: { type: [integer, "null"] }
+        episode: { type: [integer, "null"] }
+        title: { type: [string, "null"] }
+        poster: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        position: { type: integer }
+        addedAt: { type: string, format: date-time }
+
+    ListDetail:
+      allOf:
+        - $ref: "#/components/schemas/ListSummary"
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/ListItem" }
+
+    ImportResult:
+      type: object
+      properties:
+        jobId: { type: [string, "null"] }
+        libraryId: { type: string }
+        dryRun: { type: boolean }
+        itemsAdded: { type: integer }
+        itemsUpdated: { type: integer }
+        itemsSkipped: { type: integer }
+        itemsMatched:
+          { type: integer, description: Items stored under a TMDB id }
+        itemsUnmatched:
+          {
+            type: integer,
+            description: Items whose TMDB lookup returned no match,
+          }
+        eventsImported: { type: integer }
+        eventsSkipped: { type: integer }
+        ratingsImported: { type: integer }
+        warnings:
+          type: array
+          items: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+
+    MetadataSearchResult:
+      type: object
+      properties:
+        tmdbId: { type: string }
+        mediaType: { type: string, enum: [movie, series] }
+        title: { type: string }
+        originalTitle: { type: [string, "null"] }
+        year: { type: [integer, "null"] }
+        poster: { type: [string, "null"] }
+        background: { type: [string, "null"] }
+        overview: { type: [string, "null"] }
+        voteAverage: { type: [number, "null"] }
+        popularity: { type: [number, "null"] }
+
+    MetadataDetails:
+      allOf:
+        - $ref: "#/components/schemas/MetadataSearchResult"
+        - type: object
+          properties:
+            runtimeMinutes: { type: [number, "null"] }
+            genres:
+              type: array
+              items: { type: string }
+            status: { type: [string, "null"] }
+            tagline: { type: [string, "null"] }
+            backdrop: { type: [string, "null"] }
+            cast:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  character: { type: [string, "null"] }
+                  profile: { type: [string, "null"] }
+            directors:
+              type: array
+              items: { type: string }
+            countries:
+              type: array
+              items: { type: string }
+            externalIds:
+              type: object
+              additionalProperties: { type: string }
+            seasons:
+              type: array
+              items:
+                type: object
+                properties:
+                  seasonNumber: { type: integer }
+                  name: { type: [string, "null"] }
+                  episodeCount: { type: [integer, "null"] }
+                  poster: { type: [string, "null"] }
+                  airDate: { type: [string, "null"] }

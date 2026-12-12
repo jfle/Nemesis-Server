@@ -1,0 +1,48 @@
+# Fly.io deployment for the Nemesis server (Node + SQLite on a volume).
+#
+#   fly launch --no-deploy --copy-config --name nemesis-server
+#   fly volumes create nemesis_data --size 1 --region <region>
+#   fly secrets set TOKEN_SECRET=... TMDB_READ_TOKEN=...
+#   fly deploy
+#
+# The SQLite file lives on the mounted volume so it survives deployments.
+
+app = "nemesis-server"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  HOST = "0.0.0.0"
+  NEMESIS_DB_PATH = "/data/nemesis.db"
+  # PUBLIC_BASE_URL must match the hostname users reach (e.g. https://nemesis-server.fly.dev)
+  PUBLIC_BASE_URL = "https://nemesis-server.fly.dev"
+
+[[mounts]]
+  source = "nemesis_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 200
+    soft_limit = 100
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "15s"
+  method = "GET"
+  path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

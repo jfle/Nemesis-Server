@@ -1,0 +1,50 @@
+services:
+  nemesis:
+    build: .
+    image: nemesis-server:latest
+    container_name: nemesis-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: "8787"
+      HOST: 0.0.0.0
+      NEMESIS_DB_PATH: /data/nemesis.db
+    ports:
+      # Bind to loopback only; put Caddy/nginx in front for TLS.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - nemesis-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional TLS reverse proxy. Set NEMESIS_DOMAIN in .env (e.g. nemesis.example.com)
+  # and point that hostname's DNS at this machine.
+  caddy:
+    image: caddy:2-alpine
+    container_name: nemesis-caddy
+    restart: unless-stopped
+    depends_on:
+      - nemesis
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NEMESIS_DOMAIN: ${NEMESIS_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  nemesis-data:
+  caddy-data:
+  caddy-config:

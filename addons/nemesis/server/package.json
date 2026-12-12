@@ -1,0 +1,36 @@
+{
+  "name": "nemesis-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nemesis profile/library server: native profile, library, viewing-history and list API for the Nemesis media player.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx src/entries/node.ts",
+    "start": "node --env-file-if-exists=.env dist/entries/node.js",
+    "migrate": "node --env-file-if-exists=.env --import tsx src/scripts/migrate.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "deploy:worker": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply nemesis --local",
+    "db:migrate:remote": "wrangler d1 migrations apply nemesis --remote",
+    "smoke": "node scripts/smoke.mjs",
+    "backup": "node --env-file-if-exists=.env --import tsx src/scripts/backup.ts",
+    "restore": "node --env-file-if-exists=.env --import tsx src/scripts/backup.ts restore",
+    "dev:token": "node --env-file-if-exists=.env --import tsx src/scripts/dev-token.ts",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
+  }
+}

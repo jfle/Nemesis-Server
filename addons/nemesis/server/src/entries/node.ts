@@ -1,0 +1,79 @@
+import { serve } from '@hono/node-server';
+import { getConnInfo } from '@hono/node-server/conninfo';
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '../app.js';
+import { userFromIngressHeaders } from '../http/ingress.js';
+import { describeConfig, loadConfig } from '../config.js';
+import { migrate } from '../db/migrate.js';
+import { SqliteDatabase } from '../db/sqlite.js';
+import { createServices } from '../services.js';
+import { VERSION } from '../version.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const migrationsDir = resolve(here, '../../migrations');
+
+async function main(): Promise<void> {
+  const config = loadConfig(process.env);
+  const databasePath = process.env.NEMESIS_DB_PATH?.trim() || resolve(process.cwd(), 'data/nemesis.db');
+  mkdirSync(dirname(databasePath), { recursive: true });
+
+  const db = new SqliteDatabase({ filename: databasePath });
+  const applied = await migrate(db, migrationsDir);
+  if (applied.length > 0) console.log(`Applied migrations: ${applied.join(', ')}`);
+
+  const app = buildApp({
+    db,
+    config,
+    // Home Assistant ingress: Supervisor is the only trusted source of
+    // X-Remote-User-* identity headers (see http/ingress.ts).
+    ingressUserResolver: (c) =>
+      userFromIngressHeaders(
+        (name) => c.req.header(name),
+        getConnInfo(c).remote.address,
+      ),
+  });
+  const port = Number(process.env.PORT ?? 8787);
+  const hostname = process.env.HOST ?? '0.0.0.0';
+
+  const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
+    console.log(`nemesis-server ${VERSION} listening on http://${info.address}:${info.port}`);
+    console.log('config', describeConfig(config));
+    console.log(`database ${databasePath}`);
+    if (config.allowInsecureConfig) {
+      console.warn('NEMESIS_ALLOW_INSECURE_CONFIG is enabled: do not use this in production.');
+    }
+  });
+
+  const services = createServices(db, config);
+  const housekeeping = setInterval(
+    () => {
+      void services.auth.cleanup().catch((error: unknown) => {
+        console.error('Housekeeping failed:', error instanceof Error ? error.message : error);
+      });
+    },
+    6 * 60 * 60 * 1000,
+  );
+  housekeeping.unref();
+
+  let shuttingDown = false;
+  const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down`);
+    clearInterval(housekeeping);
+    server.close(() => {
+      void db.close().finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((error: unknown) => {
+  console.error('Failed to start nemesis-server:', error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
