@@ -20,7 +20,7 @@ interface ProfileRow {
 
 interface MembershipRow {
   profile_id: string;
-  google_sub: string;
+  subject: string;
   email: string | null;
   role: string;
   created_at: string;
@@ -33,7 +33,7 @@ export const DEVICE_SESSION_REFRESH_TTL_DAYS = 180;
 interface SessionRow {
   id: string;
   profile_id: string;
-  google_sub: string;
+  subject: string;
   email: string | null;
   device_name: string | null;
   platform: string | null;
@@ -61,7 +61,7 @@ interface DeviceCodeRow {
   user_code: string;
   device_name: string | null;
   platform: string | null;
-  google_sub: string | null;
+  subject: string | null;
   email: string | null;
   profile_id: string | null;
   status: string;
@@ -153,17 +153,17 @@ export class AuthService {
     deviceName?: string | null;
     platform?: string | null;
   }): Promise<LoginResult> {
-    const googleSub = input.sub.trim();
-    if (!googleSub) throw badRequest('sub is required');
+    const subject = input.sub.trim();
+    if (!subject) throw badRequest('sub is required');
     const email = input.email?.trim() || null;
 
     const memberships = await this.db.query<ProfileRow & MembershipRow>(
       `SELECT p.*, m.role, m.last_used_at
          FROM profile_members m
          JOIN profiles p ON p.id = m.profile_id
-        WHERE m.google_sub = ?
+        WHERE m.subject = ?
         ORDER BY COALESCE(m.last_used_at, m.created_at) DESC`,
-      [googleSub],
+      [subject],
     );
 
     let profile: ProfileRow;
@@ -171,7 +171,7 @@ export class AuthService {
       if (input.profileId) throw notFound('No profiles are linked to this account yet');
       profile = await this.createProfile({
         name: input.name?.trim() || deriveProfileName(null, email),
-        googleSub,
+        subject,
         email,
         makeDefault: true,
       });
@@ -185,23 +185,23 @@ export class AuthService {
 
     const session = await this.createSession({
       profileId: profile.id,
-      googleSub,
+      subject,
       email,
       deviceName: input.deviceName ?? 'dev-console',
       platform: input.platform ?? 'web',
     });
-    await this.touchMembership(profile.id, googleSub);
+    await this.touchMembership(profile.id, subject);
 
     const tokens = await this.issueTokens(session, profile);
-    return { ...tokens, profiles: await this.listProfiles(googleSub) };
+    return { ...tokens, profiles: await this.listProfiles(subject) };
   }
 
   /**
    * Session for a Home Assistant user authenticated by Supervisor ingress
    * (see http/ingress.ts for how the identity is trusted). The HA user id
-   * is namespaced as the account subject (`ha:<id>`), so HA and Google
-   * accounts live side by side without colliding. First ingress sign-in
-   * provisions the account and its default profile, like Google login.
+   * is namespaced as the account subject (`ha:<id>`), so Home Assistant
+   * users and local dev accounts live side by side without colliding. First
+   * ingress sign-in provisions the account and its default profile.
    *
    * Profiles made before Home Assistant sign-in existed belong to the local
    * development account (`local-user`), which is where a Stremio import run
@@ -236,9 +236,9 @@ export class AuthService {
     const rows = await this.db.query<{ profile_id: string }>(
       `SELECT m.profile_id
          FROM profile_members m
-        WHERE m.google_sub = ? AND m.role = 'owner'
+        WHERE m.subject = ? AND m.role = 'owner'
           AND NOT EXISTS (
-            SELECT 1 FROM profile_members h WHERE h.profile_id = m.profile_id AND h.google_sub LIKE 'ha:%'
+            SELECT 1 FROM profile_members h WHERE h.profile_id = m.profile_id AND h.subject LIKE 'ha:%'
           )`,
       [LEGACY_LOCAL_SUBJECT],
     );
@@ -246,7 +246,7 @@ export class AuthService {
     const now = this.nowString();
     for (const row of rows) {
       await this.db.execute(
-        `INSERT INTO profile_members (profile_id, google_sub, email, role, created_at, last_used_at)
+        `INSERT INTO profile_members (profile_id, subject, email, role, created_at, last_used_at)
          VALUES (?, ?, NULL, 'owner', ?, ?)`,
         [row.profile_id, subject, now, now],
       );
@@ -256,14 +256,14 @@ export class AuthService {
 
   // --------------------------------------------------------------- profiles
 
-  async listProfiles(googleSub: string): Promise<Profile[]> {
+  async listProfiles(subject: string): Promise<Profile[]> {
     const rows = await this.db.query<ProfileRow>(
       `SELECT p.*
          FROM profile_members m
          JOIN profiles p ON p.id = m.profile_id
-        WHERE m.google_sub = ?
+        WHERE m.subject = ?
         ORDER BY COALESCE(m.last_used_at, m.created_at) DESC`,
-      [googleSub],
+      [subject],
     );
     return rows.map(toProfile);
   }
@@ -276,7 +276,7 @@ export class AuthService {
 
   async createProfile(input: {
     name: string;
-    googleSub: string;
+    subject: string;
     email?: string | null;
     avatar?: string | null;
     makeDefault?: boolean;
@@ -292,9 +292,9 @@ export class AuthService {
       [id, name, input.avatar ?? null, isDefault, now, now],
     );
     await this.db.execute(
-      `INSERT INTO profile_members (profile_id, google_sub, email, role, created_at, last_used_at)
+      `INSERT INTO profile_members (profile_id, subject, email, role, created_at, last_used_at)
        VALUES (?, ?, ?, 'owner', ?, ?)`,
-      [id, input.googleSub, input.email ?? null, now, now],
+      [id, input.subject, input.email ?? null, now, now],
     );
 
     // A brand new profile gets one library and one system list so the client
@@ -336,14 +336,14 @@ export class AuthService {
   }
 
   async listMembers(profileId: string): Promise<
-    Array<{ googleSub: string; email: string | null; role: ProfileRole; createdAt: string; lastUsedAt: string | null }>
+    Array<{ subject: string; email: string | null; role: ProfileRole; createdAt: string; lastUsedAt: string | null }>
   > {
     const rows = await this.db.query<MembershipRow>(
       'SELECT * FROM profile_members WHERE profile_id = ? ORDER BY created_at',
       [profileId],
     );
     return rows.map((row) => ({
-      googleSub: row.google_sub,
+      subject: row.subject,
       email: row.email,
       role: row.role === 'owner' ? 'owner' : 'member',
       createdAt: row.created_at,
@@ -372,23 +372,23 @@ export class AuthService {
     return { code, role, expiresAt, maxUses };
   }
 
-  async acceptInvite(code: string, googleSub: string, email: string | null): Promise<Profile> {
+  async acceptInvite(code: string, subject: string, email: string | null): Promise<Profile> {
     const invite = await this.db.queryOne<InviteRow>('SELECT * FROM profile_invites WHERE code = ?', [code]);
     if (!invite) throw notFound('Invite not found');
     if (invite.expires_at && isPast(invite.expires_at, this.nowString())) throw gone('Invite has expired');
     if (invite.max_uses !== null && invite.uses >= invite.max_uses) throw gone('Invite has already been used');
 
     const existing = await this.db.queryOne<MembershipRow>(
-      'SELECT * FROM profile_members WHERE profile_id = ? AND google_sub = ?',
-      [invite.profile_id, googleSub],
+      'SELECT * FROM profile_members WHERE profile_id = ? AND subject = ?',
+      [invite.profile_id, subject],
     );
     if (existing) throw conflict('This account is already a member of that profile');
 
     const now = this.nowString();
     await this.db.execute(
-      `INSERT INTO profile_members (profile_id, google_sub, email, role, created_at, last_used_at)
+      `INSERT INTO profile_members (profile_id, subject, email, role, created_at, last_used_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [invite.profile_id, googleSub, email, invite.role, now, now],
+      [invite.profile_id, subject, email, invite.role, now, now],
     );
     await this.db.execute('UPDATE profile_invites SET uses = uses + 1 WHERE code = ?', [code]);
 
@@ -397,19 +397,19 @@ export class AuthService {
     return toProfile(profile);
   }
 
-  async removeMember(profileId: string, googleSub: string): Promise<void> {
+  async removeMember(profileId: string, subject: string): Promise<void> {
     const members = await this.db.query<MembershipRow>('SELECT * FROM profile_members WHERE profile_id = ?', [profileId]);
-    const target = members.find((member) => member.google_sub === googleSub);
+    const target = members.find((member) => member.subject === subject);
     if (!target) throw notFound('Member not found');
     const owners = members.filter((member) => member.role === 'owner');
     if (target.role === 'owner' && owners.length <= 1) {
       throw conflict('A profile must keep at least one owner');
     }
-    await this.db.execute('DELETE FROM profile_members WHERE profile_id = ? AND google_sub = ?', [profileId, googleSub]);
+    await this.db.execute('DELETE FROM profile_members WHERE profile_id = ? AND subject = ?', [profileId, subject]);
     await this.db.execute(
       `UPDATE sessions SET revoked_at = ?, revoked_reason = 'member_removed'
-        WHERE profile_id = ? AND google_sub = ? AND revoked_at IS NULL`,
-      [this.nowString(), profileId, googleSub],
+        WHERE profile_id = ? AND subject = ? AND revoked_at IS NULL`,
+      [this.nowString(), profileId, subject],
     );
   }
 
@@ -421,8 +421,8 @@ export class AuthService {
    * removing everything). Sessions on the profile are revoked first.
    */
   async deleteProfile(auth: AuthContext, profileId: string): Promise<void> {
-    await this.assertOwner(profileId, auth.googleSub);
-    const accessible = await this.listProfiles(auth.googleSub);
+    await this.assertOwner(profileId, auth.subject);
+    const accessible = await this.listProfiles(auth.subject);
     if (accessible.length <= 1) throw badRequest('Cannot delete your only profile');
     await this.db.execute(
       `UPDATE sessions SET revoked_at = ?, revoked_reason = 'profile_deleted'
@@ -440,8 +440,8 @@ export class AuthService {
    */
   async deleteAccount(auth: AuthContext): Promise<void> {
     const owned = await this.db.query<{ profile_id: string }>(
-      'SELECT profile_id FROM profile_members WHERE google_sub = ? AND role = ?',
-      [auth.googleSub, 'owner'],
+      'SELECT profile_id FROM profile_members WHERE subject = ? AND role = ?',
+      [auth.subject, 'owner'],
     );
     for (const row of owned) {
       await this.db.execute(
@@ -451,16 +451,16 @@ export class AuthService {
       );
       await this.db.execute('DELETE FROM profiles WHERE id = ?', [row.profile_id]);
     }
-    await this.db.execute('DELETE FROM profile_members WHERE google_sub = ?', [auth.googleSub]);
-    await this.db.execute('DELETE FROM sessions WHERE google_sub = ?', [auth.googleSub]);
-    await this.db.execute('DELETE FROM device_codes WHERE google_sub = ?', [auth.googleSub]);
+    await this.db.execute('DELETE FROM profile_members WHERE subject = ?', [auth.subject]);
+    await this.db.execute('DELETE FROM sessions WHERE subject = ?', [auth.subject]);
+    await this.db.execute('DELETE FROM device_codes WHERE subject = ?', [auth.subject]);
   }
 
   // --------------------------------------------------------------- sessions
 
   private async createSession(input: {
     profileId: string;
-    googleSub: string;
+    subject: string;
     email: string | null;
     deviceName: string | null;
     platform: string | null;
@@ -473,12 +473,12 @@ export class AuthService {
     const expiresAt = addDays(nowIso(now), refreshTtlDays);
     await this.db.execute(
       `INSERT INTO sessions
-         (id, profile_id, google_sub, email, device_name, platform, created_at, last_seen_at, expires_at, refresh_ttl_days)
+         (id, profile_id, subject, email, device_name, platform, created_at, last_seen_at, expires_at, refresh_ttl_days)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.profileId,
-        input.googleSub,
+        input.subject,
         input.email,
         input.deviceName,
         input.platform,
@@ -500,7 +500,7 @@ export class AuthService {
       {
         iss: 'nemesis',
         typ: 'access',
-        sub: session.google_sub,
+        sub: session.subject,
         pid: profileId,
         sid: session.id,
         jti: randomId('at'),
@@ -626,8 +626,8 @@ export class AuthService {
     const jti = typeof payload.jti === 'string' ? payload.jti : '';
     const sessionId = typeof payload.sid === 'string' ? payload.sid : '';
     const profileId = typeof payload.pid === 'string' ? payload.pid : '';
-    const googleSub = typeof payload.sub === 'string' ? payload.sub : '';
-    if (!jti || !sessionId || !profileId || !googleSub) {
+    const subject = typeof payload.sub === 'string' ? payload.sub : '';
+    if (!jti || !sessionId || !profileId || !subject) {
       throw unauthorized('Invalid access token', { code: 'invalid_token' });
     }
 
@@ -639,8 +639,8 @@ export class AuthService {
     if (isPast(session.expires_at, this.nowString())) throw unauthorized('Session expired', { code: 'session_expired' });
 
     const membership = await this.db.queryOne<MembershipRow>(
-      'SELECT * FROM profile_members WHERE profile_id = ? AND google_sub = ?',
-      [profileId, googleSub],
+      'SELECT * FROM profile_members WHERE profile_id = ? AND subject = ?',
+      [profileId, subject],
     );
     if (!membership) throw forbidden('This profile is no longer shared with this account');
 
@@ -649,7 +649,7 @@ export class AuthService {
     const exp = typeof payload.exp === 'number' ? payload.exp : Math.floor(this.now().getTime() / 1000);
     return {
       profileId,
-      googleSub,
+      subject,
       email: session.email,
       sessionId,
       jti,
@@ -759,9 +759,9 @@ export class AuthService {
 
     const changed = await this.db.execute(
       `UPDATE device_codes
-          SET status = 'approved', google_sub = ?, email = ?, profile_id = ?, approved_at = ?
+          SET status = 'approved', subject = ?, email = ?, profile_id = ?, approved_at = ?
         WHERE device_code = ? AND status = 'pending'`,
-      [auth.googleSub, auth.email, auth.profileId, this.nowString(), row.device_code],
+      [auth.subject, auth.email, auth.profileId, this.nowString(), row.device_code],
     );
     if (changed === 0) throw conflict('Pairing code was already used');
 
@@ -786,7 +786,7 @@ export class AuthService {
     }
     if (row.status === 'denied') throw forbidden('Pairing was denied');
     if (row.status === 'consumed') throw conflict('Device code already used');
-    if (!row.google_sub || !row.profile_id) throw conflict('Device code is not fully approved');
+    if (!row.subject || !row.profile_id) throw conflict('Device code is not fully approved');
 
     const consumed = await this.db.execute(
       `UPDATE device_codes SET status = 'consumed', consumed_at = ?
@@ -800,7 +800,7 @@ export class AuthService {
 
     const session = await this.createSession({
       profileId: row.profile_id,
-      googleSub: row.google_sub,
+      subject: row.subject,
       email: row.email,
       deviceName: row.device_name,
       platform: row.platform,
@@ -808,18 +808,18 @@ export class AuthService {
       // no convenient re-login path. Web sessions keep the default.
       refreshTtlDays: DEVICE_SESSION_REFRESH_TTL_DAYS,
     });
-    await this.touchMembership(row.profile_id, row.google_sub);
+    await this.touchMembership(row.profile_id, row.subject);
     const tokens = await this.issueTokens(session, profile);
-    const profiles = await this.listProfiles(row.google_sub);
+    const profiles = await this.listProfiles(row.subject);
     return { ...tokens, profiles };
   }
 
   // ---------------------------------------------------------------- helpers
 
-  async assertOwner(profileId: string, googleSub: string): Promise<void> {
+  async assertOwner(profileId: string, subject: string): Promise<void> {
     const membership = await this.db.queryOne<MembershipRow>(
-      'SELECT * FROM profile_members WHERE profile_id = ? AND google_sub = ?',
-      [profileId, googleSub],
+      'SELECT * FROM profile_members WHERE profile_id = ? AND subject = ?',
+      [profileId, subject],
     );
     if (!membership) throw forbidden('Not a member of this profile');
     if (membership.role !== 'owner') throw forbidden('Only a profile owner can do that');
@@ -835,11 +835,11 @@ export class AuthService {
     return { sessions, refreshTokens, deviceCodes, revocations };
   }
 
-  private async touchMembership(profileId: string, googleSub: string): Promise<void> {
-    await this.db.execute('UPDATE profile_members SET last_used_at = ? WHERE profile_id = ? AND google_sub = ?', [
+  private async touchMembership(profileId: string, subject: string): Promise<void> {
+    await this.db.execute('UPDATE profile_members SET last_used_at = ? WHERE profile_id = ? AND subject = ?', [
       this.nowString(),
       profileId,
-      googleSub,
+      subject,
     ]);
   }
 

@@ -143,7 +143,7 @@ export function buildApp(options: BuildAppOptions): App {
       name: SERVICE_NAME,
       version: VERSION,
       instanceId: await services.serverInfo.getInstanceId(),
-      config: describeConfig(options.config),
+      config: describeConfig(options.config, { redactPublicUrl: true }),
       endpoints: ENDPOINTS,
     }),
   );
@@ -196,7 +196,16 @@ const ENDPOINTS = {
     'POST /api/auth/device/approve',
     'POST /api/auth/device/token',
   ],
-  profiles: ['GET /api/profiles', 'POST /api/profiles', 'PATCH /api/profiles/:profileId', 'DELETE /api/profiles/:profileId', 'POST /api/profiles/:profileId/invites', 'POST /api/profiles/join'],
+  profiles: [
+    'GET /api/profiles',
+    'POST /api/profiles',
+    'PATCH /api/profiles/:profileId',
+    'DELETE /api/profiles/:profileId',
+    'GET /api/profiles/:profileId/members',
+    'DELETE /api/profiles/:profileId/members/:subject',
+    'POST /api/profiles/:profileId/invites',
+    'POST /api/profiles/join',
+  ],
   libraries: [
     'GET /api/libraries',
     'POST /api/libraries',
@@ -226,7 +235,12 @@ const ENDPOINTS = {
     'GET /api/history/:mediaType/:tmdbId',
   ],
   ratings: ['PUT /api/ratings', 'GET /api/ratings', 'GET /api/ratings/:mediaType/:tmdbId', 'DELETE /api/ratings/:mediaType/:tmdbId'],
-  favorites: ['PUT /api/favorites', 'GET /api/favorites', 'DELETE /api/favorites/:mediaType/:tmdbId'],
+  favorites: [
+    'PUT /api/favorites',
+    'GET /api/favorites',
+    'GET /api/favorites/:mediaType/:tmdbId',
+    'DELETE /api/favorites/:mediaType/:tmdbId',
+  ],
   lists: [
     'GET /api/lists',
     'POST /api/lists',

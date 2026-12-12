@@ -686,7 +686,7 @@ const CONSOLE_JS = `
         el('div', { class: 'field' },
           el('label', { text: 'Account id' }),
           el('input', { type: 'text', name: 'sub', value: state.devSub || 'local-user', autocomplete: 'off', required: true }),
-          el('span', { class: 'hint', text: 'Stands in for the Google subject. Any stable string works.' })),
+          el('span', { class: 'hint', text: 'Any stable string identifies this local dev account.' })),
         el('div', { class: 'field-row' },
           el('div', { class: 'field' },
             el('label', { text: 'Email (optional)' }),

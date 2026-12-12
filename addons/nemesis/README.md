@@ -28,7 +28,8 @@ update the server code (see *Updating*).
 | --- | --- |
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the console and library. Optional. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
-| `public_base_url` | LAN URL users open to reach the console and to approve TV pairing (e.g. `http://homeassistant.local:8787`). Must be reachable from the TV/player. Change it if your Home Assistant hostname/IP differs from the default `homeassistant.local`. The Nabu Casa HTTPS remote-UI URL is for sidebar/ingress access; pairing links handed to a TV should use this direct LAN URL unless you know your ingress URL. |
+| `public_base_url` | Explicit base URL for pairing links and calendar subscriptions. Leave empty to auto-derive it from `nabu_casa_url` + the Supervisor ingress path (recommended). Set a direct URL such as `http://homeassistant.local:8787` only for LAN-only setups. |
+| `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
 | `allow_insecure_config` | Start even when recommended settings are missing. For local testing only. |
 | `console_enabled` | Serve the browser console at `/`. Turn off to expose only the API. |
 
@@ -40,9 +41,10 @@ Defaults on first start: port `8787`, database at
 - **Direct:** `http://<homeassistant-ip>:8787` — this is also the
   URL the Nemesis player / TV pairing flow uses (`public_base_url`).
 - **Home Assistant sidebar:** the *Nemesis* panel appears in the
-  sidebar after install (Ingress). Note ingress serves through
-  Home Assistant, so the pairing flow still expects the direct
-  `public_base_url` above.
+  sidebar after install (Ingress) and signs you in automatically.
+  Pairing links and QR codes use the public base URL: with
+  `nabu_casa_url` set (recommended) they route through Nabu Casa and
+  work from any network; without it they use the LAN URL.
 - **Browser sign-in via ingress:** when opened through the sidebar
   (or the Nabu Casa remote UI), the console and `/device` page sign
   you in automatically as your Home Assistant user — Supervisor has

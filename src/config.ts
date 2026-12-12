@@ -139,12 +139,25 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
   };
 }
 
-/** Redacted, log-safe view of the configuration. */
-export function describeConfig(config: ServerConfig): Record<string, unknown> {
+/** Masks the capability token embedded in a Supervisor ingress URL. */
+export function redactIngressToken(url: string): string {
+  return url.replace(/(\/api\/hassio_ingress\/)[^/?#]+/, '$1<redacted>');
+}
+
+/**
+ * Log-safe view of the configuration. The add-on log keeps the full public
+ * URL (it is only readable by the Home Assistant administrator and the user
+ * needs it to configure the player); responses to unauthenticated clients
+ * pass `redactPublicUrl` so the ingress capability token is never served.
+ */
+export function describeConfig(
+  config: ServerConfig,
+  options: { redactPublicUrl?: boolean } = {},
+): Record<string, unknown> {
   return {
     accessTokenTtlSeconds: config.accessTokenTtlSeconds,
     refreshTokenTtlDays: config.refreshTokenTtlDays,
-    publicBaseUrl: config.publicBaseUrl,
+    publicBaseUrl: options.redactPublicUrl ? redactIngressToken(config.publicBaseUrl) : config.publicBaseUrl,
     metadata: config.tmdbReadToken || config.tmdbApiKey ? 'configured' : 'disabled',
     cinemetaBaseUrl: config.cinemetaBaseUrl,
     importTmdbLookupLimit: config.tmdbReadToken || config.tmdbApiKey ? config.importTmdbLookupLimit : 0,

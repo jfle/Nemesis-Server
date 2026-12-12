@@ -112,8 +112,8 @@ test('profile invites let a second account join', async () => {
   const ctx = await createTestContext();
   try {
     const app = (await import('../src/app.js')).buildApp({ db: ctx.db, config: ctx.config });
-    const owner = await seedAccount(ctx.services, ctx.config, { googleSub: 'owner-sub' });
-    const guest = await seedAccount(ctx.services, ctx.config, { googleSub: 'guest-sub', name: 'Guest' });
+    const owner = await seedAccount(ctx.services, ctx.config, { subject: 'owner-sub' });
+    const guest = await seedAccount(ctx.services, ctx.config, { subject: 'guest-sub', name: 'Guest' });
 
     const invite = await jsonRequest(app, `/api/profiles/${owner.profileId}/invites`, {
       method: 'POST',

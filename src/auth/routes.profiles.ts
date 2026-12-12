@@ -7,7 +7,7 @@ import { optionalString, requiredString } from '../util/validate.js';
 export function registerProfileRoutes(app: App): void {
   app.get('/api/profiles', requireAuth(), async (c) => {
     const services = servicesOf(c);
-    const profiles = await services.auth.listProfiles(authOf(c).googleSub);
+    const profiles = await services.auth.listProfiles(authOf(c).subject);
     return c.json({ profiles });
   });
 
@@ -20,7 +20,7 @@ export function registerProfileRoutes(app: App): void {
 
     const created = await services.auth.createProfile({
       name,
-      googleSub: auth.googleSub,
+      subject: auth.subject,
       email: auth.email,
       avatar: avatar ?? null,
     });
@@ -34,7 +34,7 @@ export function registerProfileRoutes(app: App): void {
     const services = servicesOf(c);
     const auth = authOf(c);
     const profileId = c.req.param('profileId');
-    await services.auth.assertOwner(profileId, auth.googleSub);
+    await services.auth.assertOwner(profileId, auth.subject);
 
     const body = await readJsonBody(c, services.config.maxBodyBytes);
     const name = optionalString(body, 'name', { maxLength: 80 });
@@ -54,16 +54,16 @@ export function registerProfileRoutes(app: App): void {
     const services = servicesOf(c);
     const auth = authOf(c);
     const profileId = c.req.param('profileId');
-    await services.auth.assertOwner(profileId, auth.googleSub);
+    await services.auth.assertOwner(profileId, auth.subject);
     return c.json({ members: await services.auth.listMembers(profileId) });
   });
 
-  app.delete('/api/profiles/:profileId/members/:googleSub', requireAuth(), async (c) => {
+  app.delete('/api/profiles/:profileId/members/:subject', requireAuth(), async (c) => {
     const services = servicesOf(c);
     const auth = authOf(c);
     const profileId = c.req.param('profileId');
-    await services.auth.assertOwner(profileId, auth.googleSub);
-    await services.auth.removeMember(profileId, c.req.param('googleSub'));
+    await services.auth.assertOwner(profileId, auth.subject);
+    await services.auth.removeMember(profileId, c.req.param('subject'));
     return c.body(null, 204);
   });
 
@@ -71,14 +71,14 @@ export function registerProfileRoutes(app: App): void {
     const services = servicesOf(c);
     const auth = authOf(c);
     const profileId = c.req.param('profileId');
-    await services.auth.assertOwner(profileId, auth.googleSub);
+    await services.auth.assertOwner(profileId, auth.subject);
 
     const body = await readJsonBody(c, services.config.maxBodyBytes);
     const role = body.role === 'owner' ? 'owner' : 'member';
     const expiresInDays = typeof body.expiresInDays === 'number' ? Math.min(365, Math.max(1, Math.trunc(body.expiresInDays))) : 14;
     const maxUses = typeof body.maxUses === 'number' ? Math.min(100, Math.max(1, Math.trunc(body.maxUses))) : 1;
 
-    const invite = await services.auth.createInvite(profileId, auth.googleSub, { role, expiresInDays, maxUses });
+    const invite = await services.auth.createInvite(profileId, auth.subject, { role, expiresInDays, maxUses });
     return c.json(invite, 201);
   });
 
@@ -87,7 +87,7 @@ export function registerProfileRoutes(app: App): void {
     const auth = authOf(c);
     const body = await readJsonBody(c, services.config.maxBodyBytes);
     const code = requiredString(body, 'code', { maxLength: 128 });
-    const profile = await services.auth.acceptInvite(code, auth.googleSub, auth.email);
+    const profile = await services.auth.acceptInvite(code, auth.subject, auth.email);
     return c.json({ profile }, 201);
   });
 }

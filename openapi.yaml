@@ -499,7 +499,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        googleSub: { type: string }
+                        subject: { type: string }
                         email: { type: [string, "null"] }
                         role: { type: string, enum: [owner, member] }
                         createdAt: { type: string, format: date-time }
@@ -507,13 +507,13 @@ paths:
                           { type: [string, "null"], format: date-time }
         "403": { $ref: "#/components/responses/Forbidden" }
 
-  /api/profiles/{profileId}/members/{googleSub}:
+  /api/profiles/{profileId}/members/{subject}:
     delete:
       tags: [profiles]
       summary: Remove a member (owner only)
       parameters:
         - $ref: "#/components/parameters/PathProfileId"
-        - name: googleSub
+        - name: subject
           in: path
           required: true
           schema: { type: string }

@@ -10,10 +10,10 @@ configuration:
     description: Explicit base URL for pairing links and calendar subscriptions. Leave empty to auto-derive it from Nabu Casa URL + ingress path (recommended), or set a direct URL such as http://homeassistant.local:8787 for LAN-only pairing links.
   nabu_casa_url:
     name: Nabu Casa URL
-    description: Your Home Assistant Cloud remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path. Also register this exact origin as an Authorized JavaScript origin on your Google OAuth web client for browser sign-in.
+    description: Your Home Assistant Cloud remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path.
   allow_insecure_config:
     name: Allow insecure configuration
-    description: Start even when Google Client ID (or other recommended settings) are missing. Only for local development/testing — do not enable in normal use.
+    description: Allow a throwaway setup (no token secret, password-less development login). Only for local development/testing — do not enable in normal use.
   console_enabled:
     name: Enable browser console
     description: Serve the browser admin console at the root URL. Disable to expose only the API.
