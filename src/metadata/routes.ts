@@ -1,3 +1,4 @@
+import { genres, themes, services } from './catalogs.js';
 import type { App } from '../http/context.js';
 import { servicesOf } from '../http/context.js';
 import { optionalQuery } from '../http/body.js';
@@ -17,17 +18,30 @@ export function registerMetadataRoutes(app: App): void {
   });
 
   app.get('/api/metadata/discover', requireAuth(), async (c) => {
-    const type = optionalQuery(c, 'type') ?? 'movie';
-    const sort = optionalQuery(c, 'sort') ?? 'popular';
-    const genre = optionalQuery(c, 'genre') ?? '';
+    const q = (name:string) => optionalQuery(c,name) ?? '';
+    const type = q('type') || 'movie';
+    const catalog = q('catalog') || 'popular';
+    const region = q('region') || 'GR';
+    const genre = q('genre'), years = catalog==='recent'?'':q('years');
+    const order = q('sort') || (catalog==='recent'?'newest':catalog==='top_rated'?'rating':'popular');
+    const sort = order==='rated'?'rating':order==='recent'?'newest':order;
+    const keyword = catalog==='custom'?q('keyword').trim().toLowerCase():'';
     if (type !== 'movie' && type !== 'series') throw badRequest('Invalid type');
-    if (sort !== 'popular' && sort !== 'rated' && sort !== 'recent') throw badRequest('Invalid sort');
-    if (genre && !['28','10759','16','35','80','99','18','10751','9648','878','10765'].includes(genre)) {
-      throw badRequest('Invalid genre');
-    }
-    const page = queryInt(optionalQuery(c, 'page'), 1, { min: 1 });
+    if (!/^[A-Z]{2}$/.test(region)) throw badRequest('Invalid region');
+    const metadata=servicesOf(c).metadata;
+    if(catalog==='services') return c.json({services:await metadata.providers(type,region)});
+    if (!['popular','trending','recent','top_rated','greek','custom'].includes(catalog) &&
+        !(type==='series' && (['limited','documentaries'].includes(catalog)||Object.hasOwn(themes,catalog))) &&
+        !(catalog.startsWith('service-') && Object.hasOwn(services,catalog.slice(8)))) throw badRequest('Invalid catalog');
+    if(catalog==='custom' && (!keyword || keyword.length>60)) throw badRequest('Enter a keyword');
+    if (!['popular','rating','newest','oldest'].includes(sort)) throw badRequest('Invalid sort');
+    if (genre && !genres[type].some(([id])=>id===genre)) throw badRequest('Invalid genre');
+    if (years && !/^(?:old|1980|1990|2000|2010|2020|y(?:19|20)\d{2})$/.test(years)) throw badRequest('Invalid year');
+    const rating=queryInt(q('minRating'),0), cap=queryInt(q('cap'),10);
+    if(![0,6,7,8].includes(rating)||![6,8,10,12,15].includes(cap)) throw badRequest('Invalid rating or episode limit');
+    const page = queryInt(q('page'), 1, { min: 1 });
     if (page > 500) throw badRequest('Invalid page');
-    return c.json(await servicesOf(c).metadata.discover(type, sort, genre, page));
+    return c.json(await metadata.discover(type,sort,genre,page,{catalog,years,rating,cap,region,keyword}));
   });
 
   app.get('/api/metadata/search', requireAuth(), async (c) => {

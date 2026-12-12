@@ -134,6 +134,7 @@ export function registerStreams(app:App){
       ? {mediaType:discovery[1] as 'movie'|'series',tmdbId:discovery[2]!,externalIds:{} as Record<string,string>}
       : await library.getItem(c.get('auth').profileId,keyParam);
     const type=item.mediaType;
+    const probe=c.req.query('availability')==='1';
     const {season,episode}=await c.req.json<{season:number,episode:number}>();
     if(type==='series'&&(!Number.isInteger(season)||!Number.isInteger(episode)||season<0||episode<1))
       return c.json({error:{message:'Choose an episode.'}},400);
@@ -145,6 +146,29 @@ export function registerStreams(app:App){
     try{providers=JSON.parse(readFileSync(process.env.WEB_PROVIDERS||'/data/web-providers.json','utf8'))}
     catch{return c.json({error:{message:'No server providers configured.'}},503)}
     const addr=server.address();if(!addr||typeof addr==='string')throw Error();
+    if(probe){
+      const available=async (target:string)=>{
+        const checks=await Promise.all(providers.map(async manifest=>{
+          try {
+            const response=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+target+'.json',
+              {signal:AbortSignal.timeout(10500),redirect:'error'});
+            if(!response.ok)return null;
+            const data=await response.json() as {streams?:Array<Record<string,unknown>>};
+            if(!Array.isArray(data.streams))return null;
+            return data.streams.some(s=>String(s.url).startsWith('https://') &&
+              /⚡|🌩|\[(?:RD|AD|PM|TB|DL|ED|OC|PK|DB|EN)\+\]|\binstant\b/i.test([s.title,s.name,s.description].join(' ')));
+          }catch{return null}
+        }));
+        return checks.includes(true)?true:checks.includes(false)?false:null;
+      };
+      let instant=await available(key);
+      if(type==='series' && !instant){
+        const details=await metadata.details(type,item.tmdbId).catch(()=>null);
+        const latest=Math.max(1,...(details?.seasons||[]).filter(s=>s.airDate&&s.airDate<=new Date().toISOString().slice(0,10)).map(s=>s.seasonNumber));
+        if(latest>1) instant=await available(id+':'+latest+':1');
+      }
+      return c.json({instant});
+    }
     const groups=await Promise.all(providers.map(async manifest=>{
       try{
         const res=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+key+'.json',

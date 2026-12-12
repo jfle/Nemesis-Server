@@ -1,3 +1,4 @@
+import { themes, services, type DiscoverOptions } from './catalogs.js';
 import type { ServerConfig } from '../config.js';
 import type { Database } from '../db/types.js';
 import { badGateway, notFound, serviceUnavailable, tooManyRequests } from '../util/errors.js';
@@ -62,26 +63,97 @@ export class MetadataService {
     return Boolean(this.config.tmdbReadToken || this.config.tmdbApiKey);
   }
 
-  async discover(type: MediaType, sort: 'popular' | 'rated' | 'recent', genre: string, page: number) {
-    const movie = type === 'movie';
-    const date = movie ? 'primary_release_date' : 'first_air_date';
-    const key = ['discover', type, sort, genre, page].join(':');
-    const { value, cached } = await this.cached(key, async () => {
-      const body = await this.request(movie ? '/discover/movie' : '/discover/tv', {
-        include_adult: 'false', page: String(page),
-        sort_by: sort === 'recent' ? date + '.desc' : sort === 'rated' ? 'vote_average.desc' : 'popularity.desc',
-        [date + '.lte']: new Date().toISOString().slice(0, 10),
-        ...(sort === 'rated' ? { 'vote_count.gte': '200' } : {}),
-        ...(genre ? { with_genres: genre } : {}),
+  async providers(type: MediaType, region: string) {
+    const {value} = await this.cached('providers:'+type+':'+region, async () => {
+      const body = await this.request('/watch/providers/'+(type==='movie'?'movie':'tv'), {watch_region:region});
+      return (Array.isArray(body?.results) ? body.results : []).flatMap(row => {
+        const id = String(asRecord(row)?.provider_id);
+        return Object.hasOwn(services,id) ? [[id,services[id]]] : [];
       });
-      const results: MetadataSearchResult[] = [];
-      for (const raw of Array.isArray(body?.results) ? body.results : []) {
-        const record = asRecord(raw);
-        if (record && !record.adult && numberValue(record.id)) results.push(toSearchResult(record, type));
-      }
-      return { results, pages: Math.min(500, numberValue(body?.total_pages) || 1) };
     });
-    return { ...value, cached };
+    return value ?? [];
+  }
+
+  private async keywordIds(words: string[]) {
+    const ids: string[] = [];
+    for (const word of words) {
+      const {value} = await this.cached('keyword:'+word, async () => {
+        const data = await this.request('/search/keyword',{query:word});
+        const list = Array.isArray(data?.results) ? data.results : [];
+        const match = list.map(asRecord).find(r=>String(r?.name).toLowerCase()===word.toLowerCase());
+        return numberValue(match?.id) || 0;
+      });
+      if(value) ids.push(String(value));
+    }
+    return ids.join('|');
+  }
+
+  async discover(type: MediaType, sort: string, genre: string, page: number, opts: DiscoverOptions) {
+    const movie = type === 'movie', kind = movie ? 'movie' : 'tv';
+    const date = movie ? 'primary_release_date' : 'first_air_date';
+    const {catalog,years,cap,region,keyword} = opts;
+    const theme = themes[catalog];
+    const recent = catalog==='recent', trending = catalog==='trending';
+    const rating = Math.max(opts.rating,catalog==='top_rated'?7:0);
+    const now = this.options.now?.() ?? new Date();
+    const today = now.toISOString().slice(0,10);
+    const lower = years.startsWith('y') ? Number(years.slice(1)) : Number(years) || 0;
+    const upper = years==='old' ? 1979 : lower ? lower+(years.startsWith('y')?0:9) : 0;
+    const key = JSON.stringify(['discover-v3',type,sort,genre,page,opts]);
+    const {value,cached} = await this.cached(key, async () => {
+      const params: Record<string,string> = {page:String(page)};
+      if(!trending){
+        params.include_adult='false';
+        params.sort_by=sort==='rating'?'vote_average.desc':sort==='newest'?date+'.desc':sort==='oldest'?date+'.asc':'popularity.desc';
+        const votes = Math.max(rating?(movie?50:30):0, sort==='rating'?(recent?20:movie?500:150):sort==='newest'?(recent?3:10):sort==='oldest'?20:0);
+        if(votes) params['vote_count.gte']=String(votes);
+        if(rating) params['vote_average.gte']=String(rating);
+        if(genre) params.with_genres=genre;
+        if(lower) params[date+'.gte']=lower+'-01-01';
+        params[date+'.lte']=upper && upper<now.getFullYear()?upper+'-12-31':today;
+        if(recent) params[date+'.gte']=new Date(now.getTime()-120*86400000).toISOString().slice(0,10);
+        if(catalog==='greek') params.with_original_language='el';
+        if(catalog==='documentaries') params.with_genres='99';
+        if(catalog==='limited') Object.assign(params,{with_type:'2',with_status:'3'});
+        if(catalog.startsWith('service-')) Object.assign(params,{watch_region:region,with_watch_providers:catalog.slice(8),with_watch_monetization_types:'flatrate'});
+        if(theme || keyword) {
+          params.with_keywords=await this.keywordIds(theme?.words || [keyword]);
+          if(theme) params.with_genres='99|10764';
+        }
+      }
+      const body = (theme || keyword) && !params.with_keywords ? null :
+        await this.request(trending?'/trending/'+kind+'/week':'/discover/'+kind,params);
+      const results: MetadataSearchResult[] = [];
+      const add = (entry: MetadataSearchResult) => {
+        if((lower && (entry.year||0)<lower) || (upper && (!entry.year||entry.year>upper)) || (entry.voteAverage||0)<rating) return;
+        if(!results.some(r=>r.tmdbId===entry.tmdbId)) results.push(entry);
+      };
+      if(theme && page===1) {
+        for(let i=0;i<theme.ids.length;i+=4) {
+          const picks=await Promise.all(theme.ids.slice(i,i+4).map(id=>this.findByExternalId(id).catch(()=>null)));
+          for(const pick of picks) for(const entry of pick?.results||[]) if(entry.mediaType===type) add(entry);
+        }
+      }
+      const rows = Array.isArray(body?.results)?body.results:[];
+      const mapped=rows.map(asRecord).flatMap(r=>r && !r.adult && numberValue(r.id) ? [toSearchResult(r,type)] : []);
+      if(catalog==='limited') {
+        for(let i=0;i<mapped.length;i+=4){
+          const group=mapped.slice(i,i+4);
+          const details=await Promise.all(group.map(e=>this.details(type,e.tmdbId)));
+          group.forEach((entry,index)=>{
+            const seasons=details[index]?.seasons.filter(s=>s.seasonNumber>0) || [];
+            const count=seasons[0]?.episodeCount ?? 0;
+            if(seasons.length===1 && count>=2 && count<=cap) add(entry);
+          });
+        }
+      } else mapped.forEach(add);
+      if(theme || trending) {
+        if(sort==='rating') results.sort((a,b)=>(b.voteAverage||0)-(a.voteAverage||0));
+        if(sort==='newest'||sort==='oldest') results.sort((a,b)=>((a.year||0)-(b.year||0))*(sort==='oldest'?1:-1));
+      }
+      return {results,pages:Math.min(500,numberValue(body?.total_pages)||1)};
+    });
+    return {...value,cached};
   }
 
   async search(

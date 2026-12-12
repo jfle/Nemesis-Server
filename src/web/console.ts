@@ -105,6 +105,11 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 22px; }
 .view-head h1 { margin: 0; font-size: 27px; letter-spacing: -.03em; }
 .view-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.discover-controls select,.discover-controls input[type="search"],.discover-controls input[type="text"] { width: auto; max-width: 100%; }
+.discover-controls .field { margin: 0; gap: 3px; }
+.discover-controls { margin-bottom: 12px; }
+.discover-controls [hidden] { display:none; }
+.discover-controls .check { color:var(--text); }
 .toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
 .toolbar .grow { flex: 1; min-width: 180px; }
 .section { margin-top: 34px; }

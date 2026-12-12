@@ -1,3 +1,5 @@
+import { genres, themes } from '../metadata/catalogs.js';
+
 export const PLAYER = String.raw`
 function button(text, onclick) { return el('button',{class:'btn',type:'button',text,onclick}); }
 function pairBrowser(){
@@ -26,8 +28,69 @@ function discoverHome(root){
     return el('select',{'aria-label':name},options.map(([value,text])=>el('option',{value,text})));
   }
   const type=filter('Media type',[['movie','Movies'],['series','Series']]);
-  const sort=filter('Sort',[['popular','Popular'],['rated','Top rated'],['recent','New releases']]);
-  const genre=filter('Genre',[['','All genres'],['action','Action'],['16','Animation'],['35','Comedy'],['80','Crime'],['99','Documentary'],['18','Drama'],['10751','Family'],['9648','Mystery'],['sf','Science fiction']]);
+  const catalog=filter('Catalog',[]), genre=filter('Genre',[]);
+  const region=el('input',{value:localStorage.getItem('nemesis.region')||'GR',maxlength:2,'aria-label':'Service region',style:'width:60px;text-transform:uppercase'});
+  const themes=${JSON.stringify(Object.entries(themes).map(([id,t])=>[id,t.name]))};
+  const genres=${JSON.stringify(genres)};
+  const years=filter('Year',[['','Any year'],...Array.from({length:5},(_,i)=>{const y=new Date().getFullYear()-i;return ['y'+y,String(y)]}),
+    ...[2020,2010,2000,1990,1980].map(y=>[String(y),y+'s']),['old','Before 1980']]);
+  const rating=filter('Rating',[['','Any rating'],['6','6+'],['7','7+'],['8','8+']]);
+  const sort=filter('Sort',[['popular','Popular'],['rating','Highest rated'],['newest','Newest'],['oldest','Oldest']]);
+  const cap=filter('Episodes',[10,6,8,12,15].map(n=>[n,'Up to '+n+' episodes']));
+  const instant=el('input',{type:'checkbox',style:'width:auto'});
+  const instantLabel=el('label',{class:'check'},instant,' Instant only');
+  const custom=el('input',{type:'text',maxlength:60,placeholder:'Category keyword','aria-label':'Category keyword'});
+  const customKey='nemesis.categories.'+(state.me?.profileId||state.libraryId||'default');
+  const saved=JSON.parse(localStorage.getItem(customKey)||'[]');
+  const saveCategory=button('Save category',()=>{
+    const word=custom.value.trim();
+    if(!word)return;
+    const index=saved.indexOf(word);
+    if(index<0)saved.push(word);else saved.splice(index,1);
+    localStorage.setItem(customKey,JSON.stringify(saved));
+    catalogs();catalog.value=index<0?'saved-'+(saved.length-1):'custom';configure();load();
+  });
+  const cache=new Map();
+  let catalogRevision=0;
+  function choices(node,options){
+    const old=node.value;
+    node.replaceChildren(...options.map(([value,text])=>el('option',{value,text})));
+    if(options.some(([id])=>id===old))node.value=old;
+  }
+  function catalogs(){
+    const seq=++catalogRevision;
+    const series=type.value==='series';
+    choices(genre,[['','All genres'],...genres[type.value]]);
+    choices(catalog,[['popular','Popular'],['trending','Trending this week'],['recent',series?'New series':'New releases'],
+      ['top_rated','Top rated'],['greek','Greek'],...(series?[['limited','Limited series']]:[])]);
+    const group=el('optgroup',{label:'Categories'});
+    choices(group,[...(series?[['documentaries','Documentaries'],...themes]:[]),['custom','Custom keyword']]);
+    catalog.append(group);
+    if(saved.length){
+      const mine=el('optgroup',{label:'My categories'});
+      choices(mine,saved.map((word,i)=>['saved-'+i,word]));
+      catalog.append(mine);
+    }
+    api('/metadata/discover?catalog=services&type='+type.value+'&region='+encodeURIComponent(region.value)).then(data=>{
+      if(seq!==catalogRevision||!data.services?.length)return;
+      const services=el('optgroup',{label:'Services · '+region.value});
+      choices(services,data.services.map(([id,name])=>['service-'+id,name]));
+      catalog.append(services);
+    }).catch(()=>{region.title='Service list unavailable. Check the region.'});
+  }
+  function configure(){
+    const c=catalog.value;
+    sort.value=c==='recent'?'newest':c==='top_rated'?'rating':'popular';
+    instant.checked=['greek','documentaries'].includes(c)||themes.some(([id])=>id===c);
+    if(c.startsWith('saved-'))custom.value=saved[Number(c.slice(6))];
+    cap.hidden=c!=='limited';custom.hidden=c!=='custom'&&!c.startsWith('saved-');
+    saveCategory.hidden=custom.hidden;
+    saveCategory.textContent=saved.includes(custom.value.trim())?'Remove category':'Save category';
+    years.hidden=c==='recent';
+    genre.hidden=['trending','documentaries'].includes(c)||themes.some(([id])=>id===c);
+    if(genre.hidden)genre.value='';
+    if(years.hidden)years.value='';
+  }
   const more=button('Load more',()=>load(page+1));
   let page=1, revision=0, timer;
   function show(entry){
@@ -50,34 +113,79 @@ function discoverHome(root){
       entry.background?el('img',{src:entry.background,alt:'',style:'width:100%;max-height:32vh;object-fit:cover;border-radius:12px'}):null,
       el('p',{text:entry.overview||'No synopsis available.'}),el('div',{class:'toolbar'},play,save)));
   }
+  let loaded=new Map();
+  function draw(){
+    const items=[...loaded.values()].filter(e=>!instant.checked||cache.get(e.mediaType+e.tmdbId)===true);
+    if(sort.value==='rating')items.sort((a,b)=>(b.voteAverage||0)-(a.voteAverage||0));
+    if(['oldest','newest'].includes(sort.value))items.sort((a,b)=>((a.year||0)-(b.year||0))*(sort.value==='oldest'?1:-1));
+    grid.replaceChildren(...items.map(entry=>{
+      const available=cache.get(entry.mediaType+entry.tmdbId);
+      return el('button',{class:'card',type:'button',onclick:()=>show(entry)},
+        el('div',{class:'poster'},entry.poster?el('img',{src:entry.poster,alt:'',loading:'lazy'}):el('div',{class:'poster-fallback',text:initials(entry.title)})),
+        el('div',{class:'card-title',text:entry.title}),
+        el('div',{class:'card-sub',text:[entry.year,entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):'',available?'⚡ Instant':''].filter(Boolean).join(' · ')}));
+    }));
+    notice.textContent=items.length?'':instant.checked&&loaded.size?'No confirmed instant links. Turn off Instant only or load more.':'No titles found. Try another filter.';
+  }
   async function load(next=1){
     clearTimeout(timer);
-    const request=++revision, search=query.value.trim(), movie=type.value==='movie';
-    const id=genre.value==='action'?(movie?'28':'10759'):genre.value==='sf'?(movie?'878':'10765'):genre.value;
-    genre.disabled=sort.disabled=!!search;
+    const request=++revision, search=query.value.trim(), c=catalog.value.startsWith('saved-')?'custom':catalog.value;
+    const active=()=>request===revision&&grid.isConnected;
+    for(const node of [genre,catalog,years,rating,cap,custom,saveCategory])node.disabled=!!search;
     more.hidden=true;
     notice.textContent='Loading…';
-    if(next===1)grid.replaceChildren();
+    if(next===1){grid.replaceChildren();loaded.clear()}
+    if(!search&&c==='custom'&&!custom.value.trim()){notice.textContent='Enter a category keyword.';return}
+    const params=new URLSearchParams({type:type.value,sort:sort.value,page:next,catalog:c,cap:cap.value,
+      region:region.value,years:years.value,minRating:rating.value,genre:genre.value});
+    if(c==='custom')params.set('keyword',custom.value.trim());
     try{
-      const data=await api(search?'/metadata/search?type='+type.value+'&query='+encodeURIComponent(search):
-        '/metadata/discover?type='+type.value+'&sort='+sort.value+'&page='+next+(id?'&genre='+id:''));
-      if(request!==revision||!grid.isConnected)return;
+      const data=await api(search?'/metadata/search?type='+type.value+'&query='+encodeURIComponent(search):'/metadata/discover?'+params);
+      if(!active())return;
       page=next;
-      data.results.forEach(entry=>{
-        const card=el('button',{class:'card',type:'button',onclick:()=>show(entry)},
-          el('div',{class:'poster'},entry.poster?el('img',{src:entry.poster,alt:'',loading:'lazy'}):el('div',{class:'poster-fallback',text:initials(entry.title)})),
-          el('div',{class:'card-title',text:entry.title}),
-          el('div',{class:'card-sub',text:[entry.year,entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):''].filter(Boolean).join(' · ')}));
-        grid.append(card);
-      });
-      notice.textContent=grid.children.length?'':'No titles found. Try another filter.';
+      data.results.forEach(entry=>loaded.set(entry.tmdbId,entry));
+      draw();
+      if(instant.checked){
+        const todo=[...loaded.values()].filter(e=>!cache.has(e.mediaType+e.tmdbId));
+        let unknown=0;
+        for(let i=0;i<todo.length;i+=3){
+          if(!active())return;
+          notice.textContent='Checking instant links… '+i+' / '+todo.length;
+          await Promise.all(todo.slice(i,i+3).map(async entry=>{
+            const key=entry.mediaType+entry.tmdbId;
+            try{
+              const check=await api('/web/play/discover-'+entry.mediaType+'-'+entry.tmdbId+'?availability=1',
+                {method:'POST',body:{season:1,episode:1}});
+              if(typeof check.instant==='boolean'){cache.set(key,check.instant);return}
+            }catch{}
+            unknown++;
+          }));
+          if(!active())return;
+          draw();
+        }
+        if(unknown)notice.textContent=unknown+' titles could not be checked. Turn off Instant only to see all titles.';
+      }
       more.hidden=!!search||page>=data.pages;
-    }catch(e){if(request===revision){notice.replaceChildren(e.message+' ',button('Retry',()=>load(next)))}}
+    }catch(e){if(active())notice.replaceChildren(e.message+' ',button('Retry',()=>load(next)))}
   }
-  for(const field of [type,sort,genre])field.onchange=()=>load();
-  query.oninput=()=>{clearTimeout(timer);++revision;more.hidden=true;timer=setTimeout(()=>load(),300)};
-  query.onkeydown=e=>{if(e.key==='Enter')load()};
-  root.replaceChildren(el('h1',{text:'Discover'}),el('div',{class:'toolbar'},type,genre,sort,query),notice,grid,el('div',{style:'margin:20px auto;text-align:center'},more));
+  for(const field of [sort,genre,years,rating,instant,cap])field.onchange=()=>load();
+  type.onchange=()=>{catalogs();configure();load()};
+  catalog.onchange=()=>{configure();load()};
+  region.onchange=()=>{
+    region.value=region.value.toUpperCase();
+    if(!/^[A-Z]{2}$/.test(region.value))region.value='GR';
+    localStorage.setItem('nemesis.region',region.value);catalogs();configure();load();
+  };
+  query.oninput=custom.oninput=()=>{saveCategory.textContent=saved.includes(custom.value.trim())?'Remove category':'Save category';clearTimeout(timer);++revision;more.hidden=true;timer=setTimeout(()=>load(),350)};
+  query.onkeydown=custom.onkeydown=e=>{if(e.key==='Enter')load()};
+  const clear=button('Clear filters',()=>{
+    query.value=genre.value=years.value=rating.value='';cap.value='10';configure();instant.checked=false;load();
+  });
+  const control=(name,node)=>el('label',{class:'field'},el('span',{class:'meta',text:name}),node);
+  catalogs();configure();
+  root.replaceChildren(el('h1',{text:'Discover'}),
+    el('div',{class:'toolbar discover-controls',style:'margin:12px 0'},control('Type',type),control('Catalog',catalog),control('Region',region),custom,saveCategory,cap,query),
+    el('div',{class:'toolbar discover-controls'},genre,years,rating,sort,instantLabel,clear),notice,grid,el('div',{style:'margin:20px auto;text-align:center'},more));
   return load();
 }
 async function playerHome(root){

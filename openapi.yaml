@@ -1528,12 +1528,18 @@ paths:
       summary: Browse the TMDB catalog
       parameters:
         - { name: type, in: query, schema: { type: string, enum: [movie, series], default: movie } }
-        - { name: sort, in: query, schema: { type: string, enum: [popular, rated, recent], default: popular } }
-        - { name: genre, in: query, schema: { type: string, enum: ["28","10759","16","35","80","99","18","10751","9648","878","10765"] } }
+        - { name: catalog, in: query, schema: { type: string, default: popular }, description: "Popular, trending, recent, top_rated, greek, limited, documentaries, a theme ID, custom, services or service-<provider ID>." }
+        - { name: sort, in: query, schema: { type: string, enum: [popular, rating, newest, oldest, rated, recent] } }
+        - { name: genre, in: query, schema: { type: string }, description: TMDB genre ID for the selected media type }
+        - { name: years, in: query, schema: { type: string }, description: "yYYYY, a decade from 1980 to 2020, or old for before 1980" }
+        - { name: minRating, in: query, schema: { type: integer, enum: [0,6,7,8] } }
+        - { name: cap, in: query, schema: { type: integer, enum: [6,8,10,12,15] } }
+        - { name: region, in: query, schema: { type: string, default: GR, pattern: "^[A-Z]{2}$" } }
+        - { name: keyword, in: query, schema: { type: string, maxLength: 60 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 1 } }
       responses:
         "200":
-          description: Discover results
+          description: Discover results or regional service choices for catalog=services
           content:
             application/json:
               schema:
@@ -1543,6 +1549,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/MetadataSearchResult" }
                   pages: { type: integer }
+                  services: { type: array, items: { type: array, items: { type: string } } }
                   cached: { type: boolean }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
