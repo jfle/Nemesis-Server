@@ -31,7 +31,7 @@ export function registerExportRoutes(app: App): void {
     const auth = authOf(c);
     const profileId = auth.profileId;
 
-    const profiles = await services.auth.listProfiles(auth.googleSub);
+    const profiles = await services.auth.listProfiles(auth.subject);
     const libraries = [];
     for (const library of await services.library.listLibraries(profileId)) {
       const items = await collectPages((limit, offset) =>

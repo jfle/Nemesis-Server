@@ -12,15 +12,15 @@ import type { TestContext } from './helpers.js';
  */
 async function sharedProfileSession(
   ctx: TestContext,
-  input: { profileId: string; googleSub: string; email?: string },
+  input: { profileId: string; subject: string; email?: string },
 ): Promise<{ sessionId: string; headers: Record<string, string> }> {
   const email = input.email ?? 'guest@example.com';
   const sessionId = randomId('ses');
   const now = new Date();
   await ctx.db.execute(
-    `INSERT INTO sessions (id, profile_id, google_sub, email, device_name, platform, created_at, last_seen_at, expires_at)
+    `INSERT INTO sessions (id, profile_id, subject, email, device_name, platform, created_at, last_seen_at, expires_at)
      VALUES (?, ?, ?, ?, 'test', 'test', ?, ?, ?)`,
-    [sessionId, input.profileId, input.googleSub, email, nowIso(now), nowIso(now), addDays(nowIso(now), 30)],
+    [sessionId, input.profileId, input.subject, email, nowIso(now), nowIso(now), addDays(nowIso(now), 30)],
   );
 
   const issuedAt = Math.floor(now.getTime() / 1000);
@@ -28,7 +28,7 @@ async function sharedProfileSession(
     {
       iss: 'nemesis',
       typ: 'access',
-      sub: input.googleSub,
+      sub: input.subject,
       pid: input.profileId,
       sid: sessionId,
       jti: randomId('at'),
@@ -97,8 +97,8 @@ test('profiles can be created, renamed and listed', async () => {
 test('profile sharing is owner-only and lists members with roles', async () => {
   const ctx = await createTestContext();
   try {
-    const owner = await seedAccount(ctx.services, ctx.config, { googleSub: 'owner-sub' });
-    const guest = await seedAccount(ctx.services, ctx.config, { googleSub: 'guest-sub', email: 'guest@example.com' });
+    const owner = await seedAccount(ctx.services, ctx.config, { subject: 'owner-sub' });
+    const guest = await seedAccount(ctx.services, ctx.config, { subject: 'guest-sub', email: 'guest@example.com' });
 
     const invite = await jsonRequest(ctx.app, `/api/profiles/${owner.profileId}/invites`, {
       method: 'POST',
@@ -121,7 +121,7 @@ test('profile sharing is owner-only and lists members with roles', async () => {
     assert.equal(members.status, 200);
     assert.equal(members.body.members.length, 2);
     const bySub = new Map(
-      members.body.members.map((member: { googleSub: string; role: string }) => [member.googleSub, member.role]),
+      members.body.members.map((member: { subject: string; role: string }) => [member.subject, member.role]),
     );
     assert.equal(bySub.get('owner-sub'), 'owner');
     assert.equal(bySub.get('guest-sub'), 'member');
@@ -154,18 +154,18 @@ test('profile sharing is owner-only and lists members with roles', async () => {
 test('removing a member revokes their sessions on that profile', async () => {
   const ctx = await createTestContext();
   try {
-    const owner = await seedAccount(ctx.services, ctx.config, { googleSub: 'owner-sub' });
-    const guest = await seedAccount(ctx.services, ctx.config, { googleSub: 'guest-sub' });
+    const owner = await seedAccount(ctx.services, ctx.config, { subject: 'owner-sub' });
+    const guest = await seedAccount(ctx.services, ctx.config, { subject: 'guest-sub' });
 
     await ctx.services.auth.acceptInvite(
-      (await ctx.services.auth.createInvite(owner.profileId, owner.googleSub, { role: 'member' })).code,
-      guest.googleSub,
+      (await ctx.services.auth.createInvite(owner.profileId, owner.subject, { role: 'member' })).code,
+      guest.subject,
       'guest@example.com',
     );
 
     const shared = await sharedProfileSession(ctx, {
       profileId: owner.profileId,
-      googleSub: guest.googleSub,
+      subject: guest.subject,
     });
 
     const before = await jsonRequest(ctx.app, '/api/libraries', { headers: shared.headers });
@@ -202,10 +202,10 @@ test('removing a member revokes their sessions on that profile', async () => {
 test('invites enforce max uses, expiry, duplicates and unknown codes', async () => {
   const ctx = await createTestContext();
   try {
-    const owner = await seedAccount(ctx.services, ctx.config, { googleSub: 'owner-sub' });
-    const first = await seedAccount(ctx.services, ctx.config, { googleSub: 'first-sub' });
-    const second = await seedAccount(ctx.services, ctx.config, { googleSub: 'second-sub' });
-    const third = await seedAccount(ctx.services, ctx.config, { googleSub: 'third-sub' });
+    const owner = await seedAccount(ctx.services, ctx.config, { subject: 'owner-sub' });
+    const first = await seedAccount(ctx.services, ctx.config, { subject: 'first-sub' });
+    const second = await seedAccount(ctx.services, ctx.config, { subject: 'second-sub' });
+    const third = await seedAccount(ctx.services, ctx.config, { subject: 'third-sub' });
 
     const limited = await jsonRequest(ctx.app, `/api/profiles/${owner.profileId}/invites`, {
       method: 'POST',
@@ -254,7 +254,7 @@ test('invites enforce max uses, expiry, duplicates and unknown codes', async () 
     });
     assert.equal(unknown.status, 404);
 
-    const expiredInvite = await ctx.services.auth.createInvite(owner.profileId, owner.googleSub, { role: 'member' });
+    const expiredInvite = await ctx.services.auth.createInvite(owner.profileId, owner.subject, { role: 'member' });
     await ctx.db.execute('UPDATE profile_invites SET expires_at = ? WHERE code = ?', [
       new Date(Date.now() - 60_000).toISOString(),
       expiredInvite.code,

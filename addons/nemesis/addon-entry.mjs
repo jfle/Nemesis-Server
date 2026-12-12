@@ -9,6 +9,54 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+/** Container port of the remote-access HTTPS listener (mapped in config.yaml). */
+const REMOTE_CONTAINER_PORT = '8788';
+
+/** A bare file name inside /ssl; anything with a path is refused. */
+function sslFile(name, fallback) {
+  const value = typeof name === 'string' && name.trim() !== '' ? name.trim() : fallback;
+  if (!/^[A-Za-z0-9._-]+$/.test(value) || value.startsWith('.')) {
+    throw new Error(`ssl file name "${value}" must be a plain file name inside /ssl`);
+  }
+  return `/ssl/${value}`;
+}
+
+/**
+ * Picks the certificate for remote access: the Let's Encrypt / DuckDNS files
+ * in /ssl when both exist, otherwise a self-signed certificate made once and
+ * kept in /data/tls (players pin it, so it must not change on restart).
+ */
+function remoteCertificate(options, host) {
+  const certFile = sslFile(options.ssl_certfile, 'fullchain.pem');
+  const keyFile = sslFile(options.ssl_keyfile, 'privkey.pem');
+  if (existsSync(certFile) && existsSync(keyFile)) {
+    console.log(`[nemesis-addon] Remote access uses the certificate in ${certFile}`);
+    return { certFile, keyFile };
+  }
+  const dir = '/data/tls';
+  const selfCert = `${dir}/cert.pem`;
+  const selfKey = `${dir}/key.pem`;
+  if (!existsSync(selfCert) || !existsSync(selfKey)) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const isIp = /^[0-9.]+$/.test(host) || host.includes(':');
+    const san = isIp ? `IP:${host.replace(/^\[|\]$/g, '')}` : `DNS:${host}`;
+    execFileSync(
+      'openssl',
+      [
+        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+        '-days', '3650', '-subj', '/CN=Nemesis Server', '-addext', `subjectAltName=${san}`,
+        '-keyout', selfKey, '-out', selfCert,
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    console.log('[nemesis-addon] No certificate in /ssl; created a self-signed one in /data/tls (players pin it)');
+  } else {
+    console.log('[nemesis-addon] Remote access uses the self-signed certificate in /data/tls');
+  }
+  return { certFile: selfCert, keyFile: selfKey };
+}
 
 function readOptions() {
   try {
@@ -32,6 +80,9 @@ function setFromOption(envName, optionValue) {
   }
 }
 
+/** This add-on's slug as Supervisor reports it; set by fetchSupervisorIngressPath. */
+let addonSlug = null;
+
 /**
  * This add-on's Supervisor ingress path (e.g. /api/hassio_ingress/<token>),
  * via the token-authenticated Supervisor HTTP API, falling back to the
@@ -47,6 +98,7 @@ async function fetchSupervisorIngressPath() {
       });
       if (response.ok) {
         const body = await response.json();
+        if (typeof body?.data?.slug === 'string') addonSlug = body.data.slug;
         const path = body?.data?.ingress_url || body?.data?.ingress_entry;
         if (typeof path === 'string' && path.startsWith('/')) return path.replace(/\/+$/, '');
       }
@@ -66,6 +118,7 @@ async function fetchSupervisorIngressPath() {
           res.on('end', () => {
             try {
               const parsed = JSON.parse(data);
+              if (typeof parsed?.data?.slug === 'string') addonSlug = parsed.data.slug;
               const path = parsed?.data?.ingress_url || parsed?.data?.ingress_entry;
               resolve(typeof path === 'string' && path.startsWith('/') ? path.replace(/\/+$/, '') : null);
             } catch {
@@ -116,6 +169,14 @@ try {
     if (ingressPath) {
       process.env.PUBLIC_BASE_URL = origin + ingressPath;
       console.log('[nemesis-addon] PUBLIC_BASE_URL derived from Nabu Casa origin + Supervisor ingress path');
+      // A raw ingress URL answers 401 in a browser that has no Home Assistant
+      // ingress session (a phone that just scanned the TV's QR code). Pairing
+      // links open the add-on's panel in the HA frontend instead: it signs the
+      // user in, opens the console, and the console lists the waiting device.
+      if (addonSlug && !process.env.PAIRING_URL) {
+        process.env.PAIRING_URL = `${origin}/${addonSlug}`;
+        console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on');
+      }
     } else {
       process.env.PUBLIC_BASE_URL = origin;
       console.warn('[nemesis-addon] WARNING: could not read Supervisor ingress path; PUBLIC_BASE_URL set to the Nabu Casa origin only (pairing links may not route to this add-on)');
@@ -146,6 +207,23 @@ try {
       writeFileSync('/data/token_secret', generated, { mode: 0o600 });
       process.env.TOKEN_SECRET = generated;
       console.log('[nemesis-addon] No token_secret configured; generated one and persisted it to /data/token_secret');
+    }
+  }
+
+  // Remote access over a DynDNS name or static public IP: an HTTPS-only,
+  // locked-down listener on container port 8788 for the router to forward.
+  // The host itself is not logged.
+  const publicHost = typeof options.public_host === 'string' ? options.public_host.trim() : '';
+  if (publicHost) {
+    try {
+      const { certFile, keyFile } = remoteCertificate(options, publicHost.replace(/^https?:\/\//i, '').replace(/\/+$/, ''));
+      setIfUnset('PUBLIC_HOST', publicHost);
+      setIfUnset('PUBLIC_PORT', String(Number.isInteger(options.public_port) ? options.public_port : 8788));
+      setIfUnset('PUBLIC_HTTPS_PORT', REMOTE_CONTAINER_PORT);
+      setIfUnset('TLS_CERT_FILE', certFile);
+      setIfUnset('TLS_KEY_FILE', keyFile);
+    } catch (error) {
+      console.error('[nemesis-addon] Remote access is off:', error instanceof Error ? error.message : error);
     }
   }
 

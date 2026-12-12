@@ -74,6 +74,50 @@ export class StremioImportService {
     private readonly metadata: MetadataService,
   ) {}
 
+  /**
+   * Fills in the IMDb id of library items known only by TMDB id (titles a
+   * Stremio TMDB addon added, or items past the import's lookup limit).
+   * Players key titles by IMDb id and skip items without one, so these were
+   * missing from the library on the TV. Looks up at most `limit` items per
+   * call; items TMDB has no IMDb id for are left as they are.
+   */
+  async backfillImdbIds(limit = 100): Promise<{ checked: number; updated: number }> {
+    if (!this.metadata.enabled) return { checked: 0, updated: 0 };
+    const rows = await this.db.query<{ id: string; media_type: MediaType; tmdb_id: string; external_ids: string | null }>(
+      `SELECT id, media_type, tmdb_id, external_ids FROM library_items
+        WHERE removed_at IS NULL
+          AND (external_ids IS NULL OR external_ids NOT LIKE '%"imdb":"tt%')
+          AND tmdb_id NOT LIKE 'tt%'
+        ORDER BY updated_at DESC LIMIT ?`,
+      [limit],
+    );
+    let updated = 0;
+    for (const row of rows) {
+      if (!/^\d+$/.test(row.tmdb_id)) continue;
+      let imdb: string | undefined;
+      try {
+        imdb = (await this.metadata.details(row.media_type, row.tmdb_id))?.externalIds.imdb;
+      } catch {
+        continue;
+      }
+      if (!imdb || !/^tt\d+$/.test(imdb)) continue;
+      let current: Record<string, string> = {};
+      try {
+        current = row.external_ids ? (JSON.parse(row.external_ids) as Record<string, string>) : {};
+      } catch {
+        current = {};
+      }
+      const next = { ...current, tmdb: current.tmdb ?? row.tmdb_id, imdb };
+      await this.db.execute('UPDATE library_items SET external_ids = ?, updated_at = ? WHERE id = ?', [
+        JSON.stringify(next),
+        nowIso(),
+        row.id,
+      ]);
+      updated += 1;
+    }
+    return { checked: rows.length, updated };
+  }
+
   async importDatastore(profileId: string, payload: unknown, options: ImportOptions = {}): Promise<ImportResult> {
     const startedAt = nowIso();
     const dryRun = options.dryRun === true;

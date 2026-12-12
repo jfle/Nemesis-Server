@@ -311,7 +311,9 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
 }
 `;
 
+import { PLAYER } from './player.js';
 const CONSOLE_JS = `
+
 'use strict';
 (function () {
   var TOKEN_KEY = 'nemesis.access';
@@ -363,7 +365,9 @@ const CONSOLE_JS = `
     index: {}
   };
 
+  ${PLAYER}
   var NAV = [
+    ['player','Web player','▶'],
     ['library', 'Library', '▦'],
     ['history', 'History', '◷'],
     ['lists', 'Lists', '≡'],
@@ -377,7 +381,8 @@ const CONSOLE_JS = `
   // At the root this is '' so API URLs stay /api/….
   var API_PREFIX = (function () {
     var path = location.pathname || '/';
-    if (path.slice(-7) === '/device') path = path.slice(0, -7);
+    if(path.endsWith('/web-player')) path=path.slice(0,-11);
+    else if (path.slice(-7) === '/device') path = path.slice(0, -7);
     else if (path.slice(-1) === '/') path = path.slice(0, -1);
     return path;
   })();
@@ -686,7 +691,7 @@ const CONSOLE_JS = `
         el('div', { class: 'field' },
           el('label', { text: 'Account id' }),
           el('input', { type: 'text', name: 'sub', value: state.devSub || 'local-user', autocomplete: 'off', required: true }),
-          el('span', { class: 'hint', text: 'Stands in for the Google subject. Any stable string works.' })),
+          el('span', { class: 'hint', text: 'Any stable string identifies this local dev account.' })),
         el('div', { class: 'field-row' },
           el('div', { class: 'field' },
             el('label', { text: 'Email (optional)' }),
@@ -756,7 +761,7 @@ const CONSOLE_JS = `
         el('h1', { text: 'Local console' }),
         el('p', { text: 'Inspect and edit this server: library, viewing history, ratings, lists and imports.' }),
         notice,
-        devForm,
+        pairBrowser(), devForm,
         tokenForm)));
 
   }
@@ -805,9 +810,58 @@ const CONSOLE_JS = `
         el('header', { class: 'topbar' },
           el('div', { class: 'crumb' }, el('span', { class: 'dot' }), el('span', { id: 'crumb-text', text: labelFor(state.view) })),
           el('div', { class: 'top-actions', id: 'top-actions' })),
+        el('div', { id: 'pairing-banner' }),
         el('section', { class: 'view', id: 'view' }))));
 
     renderView();
+    startPairingWatch();
+  }
+
+  // --------------------------------------------------------- device pairing
+  // A TV showing a pairing code waits here until a signed-in user approves it.
+
+  function startPairingWatch() {
+    if (state.pairingTimer) clearInterval(state.pairingTimer);
+    refreshPendingPairings();
+    state.pairingTimer = setInterval(function () {
+      if (!document.getElementById('pairing-banner') || !state.token) {
+        clearInterval(state.pairingTimer);
+        state.pairingTimer = null;
+        return;
+      }
+      refreshPendingPairings();
+    }, 5000);
+  }
+
+  async function refreshPendingPairings() {
+    var host = document.getElementById('pairing-banner');
+    if (!host || host.dataset.busy) return;
+    var result;
+    try { result = await api('/auth/device/pending'); } catch (ignored) { return; }
+    host = document.getElementById('pairing-banner');
+    if (!host || host.dataset.busy) return;
+    var devices = (result && result.devices) || [];
+    host.replaceChildren.apply(host, devices.map(function (device) {
+      var label = (device.deviceName || 'A device') + (device.platform ? ' (' + device.platform + ')' : '');
+      return el('div', { class: 'banner', style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
+        el('span', { style: 'flex:1;min-width:200px', text: label + ' wants to pair. Check that it shows the code ' + device.userCode + '.' }),
+        el('button', {
+          class: 'btn small primary', type: 'button', onclick: async function (event) {
+            var button = event.currentTarget;
+            button.disabled = true;
+            host.dataset.busy = '1';
+            try {
+              await api('/auth/device/approve', { method: 'POST', body: { userCode: device.userCode } });
+              toast(label + ' is paired.', 'ok');
+            } catch (error) {
+              toast(error && error.message ? error.message : 'Could not approve this device.', 'error');
+            } finally {
+              delete host.dataset.busy;
+              refreshPendingPairings();
+            }
+          }
+        }, 'Approve'));
+    }));
   }
 
   function labelFor(view) {
@@ -1289,7 +1343,7 @@ const CONSOLE_JS = `
                 hist && hist.inProgress && hist.progress
                   ? el('div', { class: 'progress' }, el('span', { style: 'width:' + Math.round(hist.progress * 100) + '%' }))
                   : null),
-              badge));
+              button('▶ Play',event=>{event.stopPropagation();playMedia(item,seasonNumber,episode.episodeNumber)}),badge));
           });
         } catch (error) {
           body.replaceChildren(el('div', { class: 'meta', text: 'Could not load episodes: ' + error.message }));
@@ -1445,6 +1499,7 @@ const CONSOLE_JS = `
     var seasonInput = el('input', { type: 'number', min: '0', placeholder: '—' });
     var episodeInput = el('input', { type: 'number', min: '0', placeholder: '—' });
 
+    if(item.mediaType==='series'){seasonInput.value=mediaHistory?.targets?.[0]?.season??1;episodeInput.value=mediaHistory?.targets?.[0]?.episode??1}
     var ratingInput = el('input', { type: 'number', min: '0.5', max: '10', step: '0.5', value: currentRating ? String(currentRating.rating) : '' });
     var noteInput = el('textarea', { placeholder: 'Private note about this title…' });
     noteInput.value = item.state.note || '';
@@ -1574,7 +1629,7 @@ const CONSOLE_JS = `
             : null),
         el('button', { class: 'btn ghost small modal-close', type: 'button', onclick: closeModal }, '✕')),
       el('div', { class: 'modal-body' },
-        el('div', { class: 'toolbar', style: 'margin-bottom:18px' }, watchedButton, hideButton, favoriteButton),
+        el('div', { class: 'toolbar', style: 'margin-bottom:18px' }, button('▶ Play',()=>playMedia(item,seasonInput.value?+seasonInput.value:undefined,episodeInput.value?+episodeInput.value:undefined)), watchedButton, hideButton, favoriteButton),
         el('div', { class: 'field-row' },
           item.mediaType === 'series' ? el('div', { class: 'field' }, el('label', { text: 'Season' }), seasonInput) : null,
           item.mediaType === 'series' ? el('div', { class: 'field' }, el('label', { text: 'Episode' }), episodeInput) : null,
@@ -2437,7 +2492,7 @@ const CONSOLE_JS = `
 
   // -------------------------------------------------------------------- views
 
-  var VIEWS = {
+  var VIEWS = { player: playerHome,
     library: viewLibrary,
     history: viewHistory,
     lists: viewLists,
@@ -2450,6 +2505,7 @@ const CONSOLE_JS = `
 
   async function boot() {
     var hash = (location.hash || '').replace('#', '');
+    if(location.pathname.endsWith('/web-player')) state.view='player';
     if (VIEWS[hash]) state.view = hash;
 
     if (!state.token) {
@@ -2483,7 +2539,7 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Nemesis Console</title>
+<meta name="referrer" content="no-referrer"><title>Nemesis Console · Web Player</title>
 <link rel="icon" href="data:,">
 <style>${CONSOLE_CSS}</style>
 </head>
@@ -2491,7 +2547,7 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <div id="app"><div class="login-wrap"><div class="loading">Loading…</div></div></div>
 <div id="toasts" class="toasts"></div>
 <div id="modal-root"></div>
-<script>${CONSOLE_JS}</script>
+<script src="./hls.min.js"></script><script src="./dash.min.js"></script><script>${CONSOLE_JS}</script>
 </body>
 </html>`;
 }

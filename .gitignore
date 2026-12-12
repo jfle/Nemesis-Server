@@ -26,3 +26,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Private web playback provider manifests
+web-providers.json

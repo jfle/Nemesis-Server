@@ -160,7 +160,7 @@ test('export bundles profile data without secrets', async () => {
     const serialised = JSON.stringify(exported.body);
     assert.ok(!serialised.includes(ctx.config.tokenSecret));
     assert.ok(!serialised.includes('accessToken'));
-    assert.ok(!serialised.includes(account.googleSub));
+    assert.ok(!serialised.includes(account.subject));
 
     const unauthenticated = await jsonRequest(ctx.app, '/api/export');
     assert.equal(unauthenticated.status, 401);
@@ -304,7 +304,7 @@ test('profile deletion guards the last profile and revokes its sessions; account
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const secondId = created.body.profile.id;
 
-    const secondLogin = await ctx.services.auth.loginAsDev({ sub: account.googleSub, profileId: secondId });
+    const secondLogin = await ctx.services.auth.loginAsDev({ sub: account.subject, profileId: secondId });
     const secondHeaders = { authorization: `Bearer ${secondLogin.accessToken}` };
     const deleted = await jsonRequest(ctx.app, `/api/profiles/${secondId}`, { method: 'DELETE', headers: secondHeaders });
     assert.equal(deleted.status, 204, JSON.stringify(deleted.body));
@@ -319,9 +319,9 @@ test('profile deletion guards the last profile and revokes its sessions; account
     assert.equal(onlyProfile.status, 400);
 
     // Account deletion: owned profiles cascade, shared memberships drop.
-    const other = await seedAccount(ctx.services, ctx.config, { googleSub: 'sub-del', name: 'Del User' });
+    const other = await seedAccount(ctx.services, ctx.config, { subject: 'sub-del', name: 'Del User' });
     await ctx.db.execute(
-      'INSERT INTO profile_members (profile_id, google_sub, email, role, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO profile_members (profile_id, subject, email, role, created_at) VALUES (?, ?, ?, ?, ?)',
       [account.profileId, 'sub-del', 'del@example.com', 'member', new Date().toISOString()],
     );
     const erased = await jsonRequest(ctx.app, '/api/auth/account', { method: 'DELETE', headers: other.headers });

@@ -41,7 +41,7 @@ export interface SessionInfo {
 
 export interface AuthContext {
   profileId: string;
-  googleSub: string;
+  subject: string;
   email: string | null;
   sessionId: string;
   jti: string;

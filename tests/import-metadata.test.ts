@@ -212,6 +212,7 @@ test('metadata details are cached and normalised', async () => {
     assert.deepEqual(first.body.details.directors, ['Lana Wachowski', 'Lilly Wachowski']);
     assert.deepEqual(first.body.details.countries, ['United States']);
     assert.equal(first.body.details.externalIds.imdb_id, 'tt0133093');
+    assert.equal(first.body.details.externalIds.imdb, 'tt0133093');
 
     const second = await jsonRequest(ctx.app, '/api/metadata/movie/603', { headers: account.headers });
     assert.equal(second.status, 200);
@@ -843,6 +844,44 @@ test('tmdb-keyed series aligns its bitfield via the state.video_id IMDb id', asy
     const item = page.items.find((entry) => entry.tmdbId === '999');
     assert.ok(item);
     assert.deepEqual(item.externalIds, { imdb: 'tt8888888', tmdb: '999' });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('library items known only by TMDB id get their IMDb id filled in', async () => {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    calls.push(url);
+    const body = url.includes('/movie/986056')
+      ? { id: 986056, title: 'Thunderbolts*', external_ids: { imdb_id: 'tt20969586' } }
+      : { id: 1, title: 'No IMDb', external_ids: { imdb_id: null } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const ctx = await createTestContext({ config: { tmdbReadToken: 'test-read-token' }, fetch: fetchImpl });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const libraries = await ctx.services.library.listLibraries(account.profileId);
+    const libraryId = libraries[0]!.id;
+    await ctx.services.library.addItem(account.profileId, libraryId, {
+      mediaType: 'movie', tmdbId: '986056', title: 'Thunderbolts*', externalIds: { tmdb: '986056' },
+    });
+    await ctx.services.library.addItem(account.profileId, libraryId, {
+      mediaType: 'movie', tmdbId: '1', title: 'No IMDb', externalIds: { tmdb: '1' },
+    });
+    await ctx.services.library.addItem(account.profileId, libraryId, {
+      mediaType: 'movie', tmdbId: '603', title: 'The Matrix', externalIds: { imdb: 'tt0133093', tmdb: '603' },
+    });
+
+    const result = await ctx.services.importer.backfillImdbIds();
+    assert.deepEqual(result, { checked: 2, updated: 1 });
+
+    const page = await ctx.services.library.listItems(account.profileId, libraryId, { limit: 10, offset: 0 });
+    const byId = new Map(page.items.map((item) => [item.tmdbId, item]));
+    assert.deepEqual(byId.get('986056')!.externalIds, { tmdb: '986056', imdb: 'tt20969586' });
+    assert.deepEqual(byId.get('1')!.externalIds, { tmdb: '1' });
+    assert.equal(calls.some((url) => url.includes('/movie/603')), false);
   } finally {
     await ctx.close();
   }

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Mints a Nemesis session without Google, for local testing only.
+ * Mints a Nemesis session without a browser, for local testing only.
  *
- * The normal login path requires a Google ID token, which a terminal cannot
- * produce. This script writes a session (and a refresh token) straight into the
- * SQLite file and prints a bearer access token, so the API can be exercised
- * with curl before the client exists or Google credentials are configured.
+ * The normal login path needs an authenticated browser (Home Assistant ingress)
+ * or an approved device pairing, neither of which a terminal can perform. This
+ * script writes a session (and a refresh token) straight into the SQLite file
+ * and prints a bearer access token, so the API can be exercised with curl.
  *
  *   npm run dev:token -- --sub demo-user
  *   npm run dev:token -- --sub demo-user --email demo@example.com --json
@@ -37,12 +37,12 @@ interface ParsedArgs {
 }
 
 function usage(): void {
-  console.log(`Usage: npm run dev:token -- --sub <google-sub> [options]
+  console.log(`Usage: npm run dev:token -- --sub <account-subject> [options]
 
-Mints a Nemesis session without Google. Local development only.
+Mints a Nemesis session without a browser. Local development only.
 
 Options:
-  --sub <id>       Stable account id used in place of Google's subject (required)
+  --sub <id>       Stable account subject, e.g. dev:demo-user (required)
   --email <email>  Account email written to the session (default demo@example.com)
   --name <name>    Profile name when the account has no profile yet
   --profile <id>   Existing profile id to sign in to
@@ -133,7 +133,7 @@ async function main(argv: string[]): Promise<number> {
     if (args.json) {
       console.log(JSON.stringify(output));
     } else {
-      console.error('dev-token: this session bypasses Google. Local development only.');
+      console.error('dev-token: this session bypasses the login flow. Local development only.');
       console.log(`Profile   ${output.profileName} (${output.profileId})`);
       console.log(`Session   ${output.sessionId}`);
       console.log(`Database  ${output.database}`);

@@ -22,6 +22,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     deviceCodeTtlSeconds: 600,
     devicePollIntervalSeconds: 5,
     publicBaseUrl: 'https://nemesis.test',
+    pairingUrl: null,
     tmdbReadToken: null,
     tmdbApiKey: null,
     tmdbBaseUrl: 'https://api.themoviedb.org/3',
@@ -39,6 +40,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     importTmdbLookupLimit: 0,
     trustProxy: false,
     consoleEnabled: true,
+    remoteBaseUrl: null,
     ...overrides,
   };
 }
@@ -75,7 +77,7 @@ export async function createTestContext(
 
 export interface SeededAccount {
   profileId: string;
-  googleSub: string;
+  subject: string;
   email: string;
   sessionId: string;
   token: string;
@@ -90,13 +92,13 @@ export interface SeededAccount {
 export async function seedAccount(
   services: Services,
   config: ServerConfig,
-  options: { name?: string; googleSub?: string; email?: string } = {},
+  options: { name?: string; subject?: string; email?: string } = {},
 ): Promise<SeededAccount> {
-  const googleSub = options.googleSub ?? 'google-sub-1';
+  const subject = options.subject ?? 'local-sub-1';
   const email = options.email ?? 'viewer@example.com';
   const profile = await services.auth.createProfile({
     name: options.name ?? 'Test Viewer',
-    googleSub,
+    subject,
     email,
     makeDefault: true,
   });
@@ -104,9 +106,9 @@ export async function seedAccount(
   const sessionId = randomId('ses');
   const now = new Date();
   await services.db.execute(
-    `INSERT INTO sessions (id, profile_id, google_sub, email, device_name, platform, created_at, last_seen_at, expires_at)
+    `INSERT INTO sessions (id, profile_id, subject, email, device_name, platform, created_at, last_seen_at, expires_at)
      VALUES (?, ?, ?, ?, 'test', 'test', ?, ?, ?)`,
-    [sessionId, profile.id, googleSub, email, nowIso(now), nowIso(now), addDays(nowIso(now), 30)],
+    [sessionId, profile.id, subject, email, nowIso(now), nowIso(now), addDays(nowIso(now), 30)],
   );
 
   const issuedAt = Math.floor(now.getTime() / 1000);
@@ -114,7 +116,7 @@ export async function seedAccount(
     {
       iss: 'nemesis',
       typ: 'access',
-      sub: googleSub,
+      sub: subject,
       pid: profile.id,
       sid: sessionId,
       jti: randomId('at'),
@@ -127,7 +129,7 @@ export async function seedAccount(
 
   return {
     profileId: profile.id,
-    googleSub,
+    subject,
     email,
     sessionId,
     token,

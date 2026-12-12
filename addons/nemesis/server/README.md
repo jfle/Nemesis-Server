@@ -18,20 +18,21 @@ parameters so the same SQL runs on SQLite and D1.
 
 - **The native API is authoritative.** Stremio is an import source, never a
   shadow datastore. Nothing round-trips back to Stremio.
-- **No third-party credentials are stored.** The server never sees a Google
-  password, and never stores a Stremio auth key. It only verifies Google ID
-  tokens and issues its own access/refresh tokens.
+- **No third-party credentials are stored.** The server never sees a Home
+  Assistant password, and never stores a Stremio auth key. Browser
+  identity comes from trusted HA ingress headers (add-on deployments) or the
+  local dev login; everything else is its own scoped access/refresh tokens.
 - **`viewing_events` is append-only.** It is the single source of truth for
   "what was watched". `BEFORE UPDATE`/`BEFORE DELETE` triggers reject mutation,
   and current watch state is derived from the latest event per target.
-- **Profiles are independent of Google accounts.** One Google account owns
-  profiles; other accounts join through an explicit invite, never implicitly.
+- **Profiles are independent of accounts.** One account owns profiles; other
+  accounts join through an explicit invite, never implicitly.
 
 ## Quick start (Node)
 
 ```bash
 npm install
-cp .env.example .env          # fill in GOOGLE_CLIENT_ID and TOKEN_SECRET
+cp .env.example .env          # fill in TOKEN_SECRET
 npm run dev                   # http://localhost:8787
 ```
 
@@ -39,7 +40,7 @@ The npm scripts load `.env` automatically (`--env-file-if-exists=.env`), so no
 shell exports or dotenv package are needed. Variables already set in the
 environment win over the file.
 
-For a throwaway local instance without Google/TMDB credentials:
+For a throwaway local instance without TMDB credentials:
 
 ```bash
 NEMESIS_ALLOW_INSECURE_CONFIG=1 npm run dev
@@ -59,7 +60,7 @@ npm start              # run the built server
 npm run migrate        # apply migrations without starting the server
 npm run smoke          # boot dist/ and exercise the public routes
 npm run e2e            # full authenticated flow over real HTTP
-npm run dev:token      # mint a session without Google (local only)
+npm run dev:token      # mint a session without any account (local only)
 npm run backup         # online, consistent SQLite backup
 ```
 
@@ -76,19 +77,32 @@ open http://localhost:8787
 ```
 
 With insecure mode on, the login page shows a **development login** form: type
-any stable account id (it stands in for the Google subject) and the console
-creates the account, its default profile and a session. The same form is what
-`npm run dev:token` does from a terminal. Without insecure mode the form is not
-rendered and `POST /api/dev/login` answers `404`, so a production deployment has
-no password-less login path; sign in through the client instead and paste the
-access token into the console's second form.
+any stable account id and the console creates the account, its default profile
+and a session. The same form is what `npm run dev:token` does from a terminal.
+Without insecure mode the form is not rendered and `POST /api/dev/login`
+answers `404`; browser sign-in then happens through Home Assistant ingress
+(below), or by pasting an access token from an existing paired session.
+
+When served through **Home Assistant ingress** (the add-on sidebar panel, or
+the Nabu Casa remote-UI URL), no Nemesis login is needed at all: Supervisor
+has already authenticated your HA user and forwards their identity in
+`X-Remote-User-*` headers, which the server only trusts from the Supervisor
+proxy address (`172.30.32.2`). The console and `/device` silently exchange
+that identity for a normal Nemesis session (subject `ha:<user-id>`; first
+sign-in provisions the account and default profile), so pairing approval is
+one tap for anyone already logged into HA, on any device, from anywhere.
+Direct-port access never trusts those headers and keeps dev/token
+sign-in. The add-on sets `panel_admin: false` so family HA users can use the
+panel; Nemesis owner/member roles still gate sensitive actions.
 
 The console covers:
 
-- **Library** — poster grid, search filter, hidden items, per-title modal with
-  watched/unwatched, hide, favorite, rating (0.5–10, per episode for series),
-  notes, and removal. Titles can be added by TMDB id, or searched when TMDB
-  metadata is configured.
+- **Library** — poster grid with server-side search, type/watched/genre/year
+  filters and sorting, multi-select bulk hide/unhide/mark-watched/remove, and
+  the per-title modal (watched, hide, favorite, your whole-title rating,
+  notes, TMDB facts/cast when configured, and a season/episode browser whose
+  rows show TMDB episode ratings merged with your watched state). Titles can
+  be added by TMDB id, or searched when TMDB metadata is configured.
 - **History** — 30-day totals, an activity chart, continue-watching with
   dismiss, and the recent-targets table, all read from `viewing_events`.
 - **Lists** — the system watchlist plus custom lists, with add, reorder and
@@ -96,17 +110,46 @@ The console covers:
 - **Ratings** — every rating and favorite, with one-click removal.
 - **Import** — upload a Stremio datastore JSON export, dry-run or commit, and
   see the counters and warnings of previous jobs.
-- **Account** — signed-in identity, profiles (switch without signing out in
-  insecure mode), sessions with revoke, and the server's redacted config.
+- **Account** — signed-in identity, profiles (rename, avatar, delete, and
+  switch without signing out in insecure mode), sessions with revoke,
+  settings sync editor, new-episode notifications, calendar (.ics download
+  and subscription URL), full JSON data export, account deletion, and the
+  server's redacted config.
 
 Set `NEMESIS_CONSOLE_ENABLED=0` for an API-only deployment; `/` then returns the
 JSON service banner. The console has no build step and no dependencies, so it
 loads nothing from a CDN and works on an isolated network.
 
-## Testing without Google
+## Export, settings, calendar, notifications and realtime
 
-Logging in normally needs a Google ID token, which a terminal cannot produce.
-Two scripts cover that gap; neither changes the server's behaviour.
+- `GET /api/export` — full JSON bundle of the active profile (libraries with
+  items, history targets + continue-watching, ratings, favorites, lists,
+  settings, import jobs; never sessions/tokens). The console's **Export my
+  data** button downloads it.
+- `GET|PUT|PATCH /api/settings` — one JSON preferences document per profile
+  (64 KiB max); PUT replaces, PATCH shallow-merges (`null` deletes a key).
+  This is where clients sync UI/player settings across devices.
+- `GET /api/calendar?days=30&format=json|ics` — upcoming episode releases
+  for library series from TMDB season data (cached; best-effort when TMDB is
+  unconfigured). `GET /api/calendar/subscription` returns a scoped,
+  one-year subscription URL (HS256 token, read-only, revocable by rotating
+  `TOKEN_SECRET`) for external calendar clients (Google/Apple Calendar
+  "from URL" subscriptions).
+- `GET /api/notifications` — generates new-episode notifications on read
+  (episodes aired in the last 14 days, not yet watched, series not muted via
+  the item's `noNotif` flag), plus `POST /api/notifications/:id/read` and
+  `POST /api/notifications/read-all`.
+- `GET /api/events` — Server-Sent Events change feed for the active profile
+  (`ready`, then `change` when library/history/lists/settings/notifications
+  move). The console subscribes automatically and re-renders on change.
+- `DELETE /api/profiles/:profileId` (owner; not your only profile) and
+  `DELETE /api/auth/account` (owned profiles cascade, shared memberships and
+  all your sessions are removed).
+
+## Testing without a real account
+
+Two local-development paths mint sessions without any external account;
+neither changes the server's behaviour.
 
 **`npm run e2e`** builds nothing and needs no credentials: it boots
 `dist/entries/node.js` against a throwaway database, mints a session with
@@ -139,28 +182,38 @@ server, so it is a local debugging tool, not a remote login path. It creates the
 profile on first use and does nothing on Workers (D1 has no file). Revoke a
 minted session with `DELETE /api/auth/sessions/:sessionId` or by logging out.
 
-To test the *client*, you still need a real Google client ID — see
-[Authentication](#authentication) and the deployment section.
+The e2e script exercises the same HTTP surface the client uses, including
+device pairing approval with a minted session.
 
 ## Authentication
 
-The client authenticates with Google and exchanges the resulting **ID token**
-for Nemesis tokens:
+There is no password auth and no external identity provider. Nemesis sessions
+are minted three ways — identical token format and profile scoping after that:
 
-```
-POST /api/auth/google  { "idToken": "...", "deviceName": "Pixel", "platform": "android" }
-  -> { accessToken, refreshToken, expiresIn, profile, ... }
-```
+- **Home Assistant ingress** (add-on deployments): `POST /api/auth/ingress`
+  exchanges the HA user Supervisor attached to the ingress session
+  (`X-Remote-User-*` headers, trusted only from the Supervisor proxy at
+  `172.30.32.2`) for tokens. Subject is `ha:<user-id>`; first sign-in
+  provisions the account and a default profile.
+- **Device pairing**: `POST /api/auth/device/start|approve|token` (below).
+  The approver must already hold a session (ingress or dev login); the TV
+  receives a long-lived (180-day) device session.
+- **Development login**: `POST /api/dev/login { "sub": "..." }` only when
+  `NEMESIS_ALLOW_INSECURE_CONFIG=1` (answers `404` otherwise), plus the
+  `dev:token` CLI for local database access. Never enable it on a reachable
+  deployment — anyone who can reach it can mint a session.
 
-- The ID token is verified locally against Google's JWKS (RS256, `aud`, `iss`,
-  `exp`, `email_verified`). No outbound call on every request.
+All paths return `{ accessToken, refreshToken, expiresIn, profile, profiles }`.
+
 - Access tokens are short-lived HMAC JWTs (`ACCESS_TOKEN_TTL_SECONDS`,
-  default 15 min). Refresh tokens are opaque, rotated on every use, and reuse of
-  a rotated token revokes the whole session.
+  default 15 min). Refresh tokens are opaque, rotated on every use, and reuse
+  of a rotated token revokes the whole session. Device-paired sessions keep
+  their 180-day refresh lifetime across rotations; other sessions use
+  `REFRESH_TOKEN_TTL_DAYS` (default 30).
 - Send `Authorization: Bearer <accessToken>` on every `/api/*` request.
 - The profile a request acts on comes from the token (`pid` claim), never from
-  a client-supplied id. `POST /api/auth/google` accepts an optional `profileId`
-  to pick which profile the new session starts on.
+  a client-supplied id. A new session starts on the account's most recently
+  used accessible profile (or the default profile it just provisioned).
 
 ### TV / device pairing
 
@@ -198,9 +251,9 @@ index of the mounted routes is served at `GET /api`.
 ```
 GET    /health                              liveness + database probe
 
-POST   /api/auth/google                     Google ID token -> Nemesis tokens
 POST   /api/auth/refresh                    rotate refresh token
 POST   /api/auth/logout                     revoke current session
+DELETE /api/auth/account                    delete your account footprint
 GET    /api/auth/me                         profile, role, session
 GET    /api/auth/sessions                    sessions for the active profile
 DELETE /api/auth/sessions/:sessionId        revoke one session
@@ -210,8 +263,9 @@ POST   /api/auth/device/{start,approve,token}
 GET    /api/profiles                        profiles the account can use
 POST   /api/profiles                        create a profile
 PATCH  /api/profiles/:profileId             rename / change avatar
+DELETE /api/profiles/:profileId             delete a profile you own
 GET    /api/profiles/:profileId/members     who shares this profile
-DELETE /api/profiles/:profileId/members/:googleSub
+DELETE /api/profiles/:profileId/members/:subject
 POST   /api/profiles/:profileId/invites     mint a join invite
 POST   /api/profiles/join                   redeem an invite
 
@@ -265,6 +319,14 @@ GET    /api/metadata/status
 GET    /api/metadata/search?query=...
 GET    /api/metadata/:mediaType/:tmdbId
 GET    /api/metadata/series/:tmdbId/seasons/:season
+
+GET|PUT|PATCH /api/settings                 per-profile synced settings document
+GET    /api/calendar?days=30&format=json|ics upcoming episode releases
+GET    /api/calendar/subscription           scoped ICS subscription URL
+GET    /api/notifications                   new-episode notifications (generated on read)
+POST   /api/notifications/:id/read | /read-all
+GET    /api/export                          full JSON data export (active profile)
+GET    /api/events                          SSE change feed for the active profile
 ```
 
 ### Conventions
@@ -371,7 +433,7 @@ fixed-window limiter, keyed by client address:
 
 | Route | Default budget (per minute) | Variable |
 |---|---|---|
-| `POST /api/auth/google` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
+| `POST /api/auth/ingress`, `POST /api/auth/refresh`, `POST /api/auth/device/start` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
 | `POST /api/auth/refresh` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
 | `POST /api/auth/device/start` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
 | `POST /api/auth/device/token` | 120 | `RATE_LIMIT_DEVICE_PER_MINUTE` |
@@ -390,10 +452,25 @@ address and one client can exhaust the budget for everyone.
 
 ## Deployment
 
+### Home Assistant add-on
+
+The server also ships as a Home Assistant add-on (source in
+[`addons/nemesis/`](addons/nemesis/)): copy that folder to `/addons/nemesis`
+on the Home Assistant host, then install **Nemesis Server** from the add-on
+store. It runs on port 8787 (direct LAN access and/or the HA sidebar via
+ingress), persists its database and generated token secret in the add-on's
+`/data`, and maps the add-on options (`tmdb_read_token`,
+`public_base_url`, …) to server configuration. Migrating an existing Node
+database: stop the old server, copy its `nemesis.db` to the HA config share
+root before first start — the add-on picks `/config/nemesis.db` up as its
+seed database. See `addons/nemesis/README.md` for the full guide. Browser
+sign-in inside Home Assistant needs no separate account: ingress forwards
+your HA identity and the console signs you in automatically.
+
 ### Docker on an Orange Pi (recommended for self-hosting)
 
 ```bash
-cp .env.example .env         # set GOOGLE_CLIENT_ID, TOKEN_SECRET, PUBLIC_BASE_URL
+cp .env.example .env         # set TOKEN_SECRET, PUBLIC_BASE_URL
 docker compose up -d --build
 ```
 
@@ -416,7 +493,7 @@ NODE_ENV=production node dist/entries/node.js
 ```bash
 fly launch --no-deploy --copy-config --name nemesis-server
 fly volumes create nemesis_data --size 1 --region fra
-fly secrets set TOKEN_SECRET=... GOOGLE_CLIENT_ID=... TMDB_READ_TOKEN=...
+fly secrets set TOKEN_SECRET=... TMDB_READ_TOKEN=...
 fly deploy
 ```
 
@@ -428,7 +505,6 @@ horizontal scaling.
 ```bash
 npx wrangler d1 create nemesis          # put database_id into wrangler.toml
 npx wrangler secret put TOKEN_SECRET
-npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put TMDB_READ_TOKEN # optional
 npm run db:migrate:remote
 npm run deploy:worker
@@ -474,7 +550,6 @@ Time Travel) instead — these scripts only handle local SQLite files.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | prod | — | Expected `aud` of Google ID tokens |
 | `TOKEN_SECRET` | prod | — | HMAC key for access tokens, ≥ 32 chars |
 | `PUBLIC_BASE_URL` | prod | `http://localhost:8787` | Base URL for device verification links |
 | `NEMESIS_DB_PATH` | no | `./data/nemesis.db` | SQLite file (Node only) |
@@ -499,7 +574,7 @@ Time Travel) instead — these scripts only handle local SQLite files.
 | `NEMESIS_CONSOLE_ENABLED` | no | on | Serve the HTML console at `/`; `0` returns the JSON banner |
 | `NEMESIS_ALLOW_INSECURE_CONFIG` | no | off | Dev defaults and the console's password-less login; **never** in production |
 
-Missing `GOOGLE_CLIENT_ID` or a short `TOKEN_SECRET` aborts startup unless
+A missing or short `TOKEN_SECRET` aborts startup unless
 insecure mode is explicitly enabled.
 
 ## Project layout
@@ -509,7 +584,7 @@ migrations/0001_init.sql     schema, append-only triggers, latest-event view
 src/app.ts                   Hono app: middleware, errors, /health, /api index
 src/config.ts                environment loading and redacted logging
 src/db/                      Database interface + SQLite and D1 adapters
-src/auth/                    Google ID token verification, tokens, device codes
+src/auth/                    subject sign-in (ingress/dev), tokens, device codes
 src/library/                 libraries, items, metadata + state
 src/history/                 append-only events, history, continue-watching, stats
 src/ratings/                 ratings and favorites

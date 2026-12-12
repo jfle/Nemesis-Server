@@ -88,6 +88,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HealthDegraded" }
 
+  /web-player:
+    get:
+      summary: Browser media player
+      security: []
+      responses:
+        '200':
+          description: Player and library console
+        '404':
+          description: Console disabled
   /device:
     get:
       tags: [auth]
@@ -321,6 +330,30 @@ paths:
               schema: { $ref: "#/components/schemas/DeviceStart" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /api/auth/device/pending:
+    get:
+      tags: [auth]
+      summary: Devices waiting for approval (newest first, at most 10)
+      responses:
+        "200":
+          description: Pending pairing requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userCode: { type: string, example: ABCD-1234 }
+                        deviceName: { type: string, nullable: true }
+                        platform: { type: string, nullable: true }
+                        createdAt: { type: string, format: date-time }
+                        expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/auth/device/approve:
     post:
       tags: [auth]
@@ -380,6 +413,27 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "410": { $ref: "#/components/responses/Gone" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/server/remote:
+    get:
+      tags: [auth]
+      summary: Where to reach this server from outside the home network
+      description: >-
+        Only for signed-in clients. The public HTTPS port refuses the dev
+        login, the console and Home Assistant ingress sign-in, and rate-limits
+        every client address.
+      responses:
+        "200":
+          description: Remote access details, or null when remote access is off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  remote:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/RemoteAccess" }]
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   # ----------------------------------------------------------- profiles ----
   /api/profiles:
@@ -475,7 +529,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        googleSub: { type: string }
+                        subject: { type: string }
                         email: { type: [string, "null"] }
                         role: { type: string, enum: [owner, member] }
                         createdAt: { type: string, format: date-time }
@@ -483,13 +537,13 @@ paths:
                           { type: [string, "null"], format: date-time }
         "403": { $ref: "#/components/responses/Forbidden" }
 
-  /api/profiles/{profileId}/members/{googleSub}:
+  /api/profiles/{profileId}/members/{subject}:
     delete:
       tags: [profiles]
       summary: Remove a member (owner only)
       parameters:
         - $ref: "#/components/parameters/PathProfileId"
-        - name: googleSub
+        - name: subject
           in: path
           required: true
           schema: { type: string }
@@ -1915,6 +1969,34 @@ components:
         profiles:
           type: array
           items: { $ref: "#/components/schemas/Profile" }
+        remote:
+          description: >-
+            Returned by device pairing and refresh. Where the player can reach
+            this server from outside the home network; null when remote access
+            is off.
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/RemoteAccess" }]
+
+    RemoteAccess:
+      type: object
+      required: [url, trust]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: HTTPS base URL on the DynDNS name or static public IP, e.g. https://home.example.org:8788
+        trust:
+          type: string
+          enum: [public-ca, pinned]
+          description: >-
+            public-ca: validate the certificate normally (Let's Encrypt).
+            pinned: self-signed; accept only the certificate whose SHA-256 is
+            certSha256 (host name checks do not apply).
+        certSha256:
+          { type: string, nullable: true, description: SHA-256 of the DER certificate, lowercase hex (pinned only) }
+        spkiSha256:
+          { type: string, nullable: true, description: SHA-256 of the public key (SPKI), base64, for OkHttp sha256/ pins (pinned only) }
+        notAfter: { type: string, format: date-time, nullable: true }
 
     DeviceStart:
       type: object

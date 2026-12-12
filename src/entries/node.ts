@@ -1,11 +1,16 @@
+import { registerStreams } from './streams.js';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
+import type { Server as HttpsServer } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../app.js';
 import { userFromIngressHeaders } from '../http/ingress.js';
-import { describeConfig, loadConfig } from '../config.js';
+import { describeConfig, loadConfig, publicListenerConfig } from '../config.js';
+import { loadTlsMaterial } from './tls.js';
+import type { TlsMaterial } from './tls.js';
 import { migrate } from '../db/migrate.js';
 import { SqliteDatabase } from '../db/sqlite.js';
 import { createServices } from '../services.js';
@@ -23,6 +28,21 @@ async function main(): Promise<void> {
   const applied = await migrate(db, migrationsDir);
   if (applied.length > 0) console.log(`Applied migrations: ${applied.join(', ')}`);
 
+  // Remote access (DynDNS name or static public IP): a second, TLS-only
+  // listener for the router to forward. Read the certificate before the
+  // apps are built so pairing can hand players its fingerprint.
+  const publicPort = Number(process.env.PUBLIC_HTTPS_PORT ?? 0);
+  const certFile = process.env.TLS_CERT_FILE?.trim();
+  const keyFile = process.env.TLS_KEY_FILE?.trim();
+  let tls: TlsMaterial | null = null;
+  if (publicPort > 0 && certFile && keyFile) {
+    tls = loadTlsMaterial(certFile, keyFile);
+    config.remoteTls = tls.info;
+  } else if (config.remoteBaseUrl) {
+    console.warn('Remote access address is set but the HTTPS port or certificate is missing; not listening for remote players.');
+    config.remoteBaseUrl = null;
+  }
+
   const app = buildApp({
     db,
     config,
@@ -34,6 +54,13 @@ async function main(): Promise<void> {
         getConnInfo(c).remote.address,
       ),
   });
+  if (config.consoleEnabled) {
+    registerStreams(app);
+    for (const [path,file] of [['/hls.min.js','hls.js/dist/hls.min.js'],['/dash.min.js','dashjs/dist/legacy/umd/dash.all.min.js']] as const) {
+      const code=readFileSync(resolve(here,'../../node_modules',file),'utf8');
+      app.get(path,c=>c.body(code,200,{'Content-Type':'application/javascript','Cache-Control':'private, max-age=3600'}));
+    }
+  }
   const port = Number(process.env.PORT ?? 8787);
   const hostname = process.env.HOST ?? '0.0.0.0';
 
@@ -46,12 +73,62 @@ async function main(): Promise<void> {
     }
   });
 
+  let publicServer: HttpsServer | null = null;
+  let certReload: ReturnType<typeof setInterval> | null = null;
+  if (tls && certFile && keyFile) {
+    const publicConfig = publicListenerConfig(config);
+    const publicApp = buildApp({ db, config: publicConfig });
+    publicServer = serve(
+      {
+        fetch: publicApp.fetch,
+        port: publicPort,
+        hostname,
+        createServer: createHttpsServer,
+        serverOptions: { cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' },
+      },
+      (info) => {
+        console.log(`remote access: HTTPS on port ${info.port}, certificate ${config.remoteTls?.trust}, expires ${config.remoteTls?.notAfter}`);
+      },
+    ) as HttpsServer;
+    // Let's Encrypt renewals rewrite the files; pick them up without a restart.
+    let current = tls;
+    certReload = setInterval(
+      () => {
+        try {
+          const next = loadTlsMaterial(certFile, keyFile);
+          if (next.cert === current.cert && next.key === current.key) return;
+          publicServer?.setSecureContext({ cert: next.cert, key: next.key });
+          config.remoteTls = next.info;
+          publicConfig.remoteTls = next.info;
+          current = next;
+          console.log(`remote access: certificate reloaded, expires ${next.info.notAfter}`);
+        } catch (error) {
+          console.error('remote access: certificate reload failed:', error instanceof Error ? error.message : error);
+        }
+      },
+      6 * 60 * 60 * 1000,
+    );
+    certReload.unref();
+  }
+
   const services = createServices(db, config);
+  const backfillImdb = (): void => {
+    void services.importer
+      .backfillImdbIds(500)
+      .then(({ updated }) => {
+        if (updated > 0) console.log(`Added IMDb ids to ${updated} library item(s)`);
+      })
+      .catch((error: unknown) => {
+        console.error('IMDb backfill failed:', error instanceof Error ? error.message : error);
+      });
+  };
+  setTimeout(backfillImdb, 15_000).unref();
   const housekeeping = setInterval(
     () => {
       void services.auth.cleanup().catch((error: unknown) => {
         console.error('Housekeeping failed:', error instanceof Error ? error.message : error);
       });
+      backfillImdb();
     },
     6 * 60 * 60 * 1000,
   );
@@ -63,6 +140,8 @@ async function main(): Promise<void> {
     shuttingDown = true;
     console.log(`Received ${signal}, shutting down`);
     clearInterval(housekeeping);
+    if (certReload) clearInterval(certReload);
+    publicServer?.close();
     server.close(() => {
       void db.close().finally(() => process.exit(0));
     });

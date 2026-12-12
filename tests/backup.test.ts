@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { SqliteDatabase } from '../src/db/sqlite.js';
 import { applyMigrations, loadMigrations } from '../src/db/migrate.js';
 import { createBackup, integrityCheck, restoreBackup } from '../src/scripts/backup.js';
@@ -65,8 +65,8 @@ test('old backups are pruned but the newest are kept', async () => {
 
     const remaining = readdirSync(backupDir).sort();
     assert.equal(remaining.length, 2);
-    assert.ok(!remaining.includes(created[0]!.split('/').pop()!));
-    assert.ok(remaining.includes(created[2]!.split('/').pop()!));
+    assert.ok(!remaining.includes(basename(created[0]!)));
+    assert.ok(remaining.includes(basename(created[2]!)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

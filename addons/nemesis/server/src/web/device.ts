@@ -226,6 +226,15 @@ const DEVICE_JS = `
     }
   }
 
+  function pageShell(title, lead, content) {
+    return el('main', { class: 'wrap' }, el('section', { class: 'card' },
+      el('div', { class: 'brand' }, el('strong', { text: 'Nemesis' })),
+      el('h1', { text: title }), el('p', { class: 'lead', text: lead }), content));
+  }
+  function errorHost() { return el('div', { role: 'alert' }); }
+  function showError(host, message) {
+    host.replaceChildren(el('div', { class: 'error-box', text: message }));
+  }
   function renderLogin(message) {
     var errors = errorHost();
     if (message) showError(errors, message);
@@ -237,7 +246,7 @@ const DEVICE_JS = `
         el('div', { class: 'field' },
           el('label', { text: 'Account id' }),
           el('input', { type: 'text', name: 'sub', value: state.devSub || 'local-user', autocomplete: 'off', required: true }),
-          el('span', { class: 'hint', text: 'Stands in for the Google subject. Any stable string works.' })),
+          el('span', { class: 'hint', text: 'Any stable string identifies this local dev account.' })),
         el('div', { class: 'field-row' },
           el('div', { class: 'field' },
             el('label', { text: 'Email (optional)' }),

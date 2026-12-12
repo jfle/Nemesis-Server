@@ -265,7 +265,7 @@ POST   /api/profiles                        create a profile
 PATCH  /api/profiles/:profileId             rename / change avatar
 DELETE /api/profiles/:profileId             delete a profile you own
 GET    /api/profiles/:profileId/members     who shares this profile
-DELETE /api/profiles/:profileId/members/:googleSub
+DELETE /api/profiles/:profileId/members/:subject
 POST   /api/profiles/:profileId/invites     mint a join invite
 POST   /api/profiles/join                   redeem an invite
 

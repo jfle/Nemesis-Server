@@ -2,6 +2,10 @@ FROM node:24-alpine
 
 WORKDIR /app
 
+# openssl makes the self-signed certificate for remote access when no
+# Let's Encrypt / DuckDNS certificate is available in /ssl.
+RUN apk add --no-cache openssl ffmpeg
+
 COPY server/package.json server/package-lock.json ./
 RUN npm ci
 
@@ -14,6 +18,6 @@ COPY addon-entry.mjs ./
 
 RUN npm run build && npm prune --omit=dev
 
-EXPOSE 8787
+EXPOSE 8787 8788
 
 CMD ["node", "addon-entry.mjs"]
