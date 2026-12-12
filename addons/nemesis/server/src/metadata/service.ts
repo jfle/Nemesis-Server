@@ -105,7 +105,8 @@ export class MetadataService {
       if (!body) return null;
       return toDetails(body, mediaType, resolvedId);
     });
-    return value;
+    // Cached payloads from before the `imdb` alias carry only TMDB's `imdb_id`.
+    return value ? { ...value, externalIds: withImdbAlias(value.externalIds) } : value;
   }
 
   async season(seriesId: string, seasonNumber: number): Promise<{
@@ -339,6 +340,7 @@ function toDetails(record: TmdbRecord, mediaType: MediaType, fallbackId: string)
       if (typeof value === 'string' && value.length > 0) externalIds[key] = value;
     }
   }
+  Object.assign(externalIds, withImdbAlias(externalIds));
   const seasons = Array.isArray(record.seasons)
     ? record.seasons.map((entry) => {
         const season = asRecord(entry) ?? {};
@@ -433,4 +435,14 @@ function stringValue(value: unknown): string | null {
 
 function numberValue(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * TMDB names the IMDb id `imdb_id`; library items and clients use `imdb`.
+ * Adds the `imdb` key (keeping every TMDB key) so both spellings work.
+ */
+export function withImdbAlias(externalIds: Record<string, string> | undefined): Record<string, string> {
+  const ids = { ...(externalIds ?? {}) };
+  if (!ids.imdb && typeof ids.imdb_id === 'string' && /^tt\d+$/.test(ids.imdb_id)) ids.imdb = ids.imdb_id;
+  return ids;
 }
