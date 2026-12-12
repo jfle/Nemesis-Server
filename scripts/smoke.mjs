@@ -101,14 +101,22 @@ try {
   const root = await request('/');
   check('GET / is 200', root.status === 200, `status ${root.status}`);
   check(
-    'GET / serves the console as HTML',
+    'GET / serves the browser player as HTML',
     (root.headers.get('content-type') ?? '').includes('text/html'),
     root.headers.get('content-type'),
   );
   check(
-    'the console is self-contained',
-    typeof root.body === 'string' && root.body.includes('Nemesis Console') && root.body.includes('<script>'),
+    'the browser player is self-contained',
+    typeof root.body === 'string' && root.body.includes('<title>Nemesis Player</title>') && root.body.includes('<script>'),
     typeof root.body === 'string' ? `${root.body.length} bytes` : typeof root.body,
+  );
+
+  const consolePage = await request('/console');
+  check('GET /console is 200', consolePage.status === 200, `status ${consolePage.status}`);
+  check(
+    'the console is self-contained',
+    typeof consolePage.body === 'string' && consolePage.body.includes('Nemesis Console') && consolePage.body.includes('<script>'),
+    typeof consolePage.body === 'string' ? `${consolePage.body.length} bytes` : typeof consolePage.body,
   );
 
   const index = await request('/api');
