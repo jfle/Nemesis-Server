@@ -7,6 +7,10 @@
 - Browser playback streams through one AIOStreams link, set in the new `aiostreams_url` option. The old private provider list (`/data/web-providers.json`) is no longer read.
 - The admin console moved to **Console** in the player's menu (`/console`). TV pairing requests show on the player's Home page, with an Approve button.
 
+## 1.2.8
+
+- Install guides now name the player's settings page as it appears: **Settings › Nemesis Server & stream source**.
+
 ## 1.2.7
 
 - Licensed under the **GNU GPL version 3 or later**; third-party notices are in THIRD_PARTY_NOTICES.md.
