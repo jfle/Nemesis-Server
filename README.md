@@ -112,6 +112,16 @@ is aimed at people comfortable with a terminal: see
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): API, data model, building and
   testing. The API contract is [openapi.yaml](openapi.yaml).
 
+## License
+
+Nemesis Server is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License version 3](LICENSE) or (at your option) any later version. It comes with no warranty. Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Credits
+
+<img src="docs/tmdb-logo.svg" alt="TMDB" height="24">
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from [The Movie Database (TMDB)](https://www.themoviedb.org).
+
 ## Legal
 
 Nemesis Server stores your library and viewing history. It does not host,

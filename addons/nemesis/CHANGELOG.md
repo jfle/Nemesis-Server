@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7
+
+- Licensed under the **GNU GPL version 3 or later**; third-party notices are in THIRD_PARTY_NOTICES.md.
+- **TMDB credit**: the console's Account page shows the TMDB logo and notice ("This product uses the TMDB API but is not endorsed or certified by TMDB").
+
 ## 1.2.6
 
 - The Nemesis panel and the pairing page no longer show a sign-in page or a 401 after the profile they were signed in to is deleted or their session expires: they sign in again through Home Assistant on their own.
