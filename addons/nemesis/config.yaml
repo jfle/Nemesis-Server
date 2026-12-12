@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.2.4"
+version: "1.2.5"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with browser console.
@@ -15,6 +15,9 @@ ports:
 ports_description:
   8787/tcp: Home network (HTTP)
   8788/tcp: Remote access (HTTPS) - forward this from your router
+# Player sensors: broker credentials come from Supervisor when Mosquitto runs.
+services:
+  - mqtt:want
 ingress: true
 ingress_port: 8787
 panel_icon: mdi:play-box-outline

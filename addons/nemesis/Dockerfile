@@ -14,7 +14,7 @@ COPY server/src ./src
 COPY server/migrations ./migrations
 COPY server/README.md ./README.md
 
-COPY addon-entry.mjs ./
+COPY addon-entry.mjs discovery.mjs config.yaml ./
 
 RUN npm run build && npm prune --omit=dev
 

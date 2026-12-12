@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5
+
+- Player sensors in Home Assistant: when the Mosquitto broker add-on runs, the add-on adds **Playback active**, **Playing**, **Paused**, **Buffering**, **Player connected** and **Playback session** to each Nemesis player's MQTT device, ready for cinema-mode automations. Broker credentials come from Supervisor; nothing to configure.
+- Detail sensors (media type, IMDb ID, season, episode, position, duration, remaining, progress, resolution, source, engine) appear as soon as a player reports them and stay unavailable until then.
+
 ## 1.2.4
 
 - Installs from the Home Assistant Add-on Store: add `https://github.com/jfle/Nemesis-Server` as a repository.
