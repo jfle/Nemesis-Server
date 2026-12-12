@@ -22,6 +22,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     deviceCodeTtlSeconds: 600,
     devicePollIntervalSeconds: 5,
     publicBaseUrl: 'https://nemesis.test',
+    pairingUrl: null,
     tmdbReadToken: null,
     tmdbApiKey: null,
     tmdbBaseUrl: 'https://api.themoviedb.org/3',

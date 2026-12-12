@@ -32,6 +32,9 @@ function setFromOption(envName, optionValue) {
   }
 }
 
+/** This add-on's slug as Supervisor reports it; set by fetchSupervisorIngressPath. */
+let addonSlug = null;
+
 /**
  * This add-on's Supervisor ingress path (e.g. /api/hassio_ingress/<token>),
  * via the token-authenticated Supervisor HTTP API, falling back to the
@@ -47,6 +50,7 @@ async function fetchSupervisorIngressPath() {
       });
       if (response.ok) {
         const body = await response.json();
+        if (typeof body?.data?.slug === 'string') addonSlug = body.data.slug;
         const path = body?.data?.ingress_url || body?.data?.ingress_entry;
         if (typeof path === 'string' && path.startsWith('/')) return path.replace(/\/+$/, '');
       }
@@ -66,6 +70,7 @@ async function fetchSupervisorIngressPath() {
           res.on('end', () => {
             try {
               const parsed = JSON.parse(data);
+              if (typeof parsed?.data?.slug === 'string') addonSlug = parsed.data.slug;
               const path = parsed?.data?.ingress_url || parsed?.data?.ingress_entry;
               resolve(typeof path === 'string' && path.startsWith('/') ? path.replace(/\/+$/, '') : null);
             } catch {
@@ -116,6 +121,14 @@ try {
     if (ingressPath) {
       process.env.PUBLIC_BASE_URL = origin + ingressPath;
       console.log('[nemesis-addon] PUBLIC_BASE_URL derived from Nabu Casa origin + Supervisor ingress path');
+      // A raw ingress URL answers 401 in a browser that has no Home Assistant
+      // ingress session (a phone that just scanned the TV's QR code). Pairing
+      // links open the add-on's panel in the HA frontend instead: it signs the
+      // user in, opens the console, and the console lists the waiting device.
+      if (addonSlug && !process.env.PAIRING_URL) {
+        process.env.PAIRING_URL = `${origin}/hassio/ingress/${addonSlug}`;
+        console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on');
+      }
     } else {
       process.env.PUBLIC_BASE_URL = origin;
       console.warn('[nemesis-addon] WARNING: could not read Supervisor ingress path; PUBLIC_BASE_URL set to the Nabu Casa origin only (pairing links may not route to this add-on)');

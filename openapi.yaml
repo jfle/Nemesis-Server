@@ -321,6 +321,30 @@ paths:
               schema: { $ref: "#/components/schemas/DeviceStart" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /api/auth/device/pending:
+    get:
+      tags: [auth]
+      summary: Devices waiting for approval (newest first, at most 10)
+      responses:
+        "200":
+          description: Pending pairing requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userCode: { type: string, example: ABCD-1234 }
+                        deviceName: { type: string, nullable: true }
+                        platform: { type: string, nullable: true }
+                        createdAt: { type: string, format: date-time }
+                        expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/auth/device/approve:
     post:
       tags: [auth]

@@ -192,6 +192,7 @@ const ENDPOINTS = {
     'GET /api/auth/sessions',
     'DELETE /api/auth/sessions/:sessionId',
     'POST /api/auth/device/start',
+    'GET /api/auth/device/pending',
     'POST /api/auth/device/approve',
     'POST /api/auth/device/token',
   ],

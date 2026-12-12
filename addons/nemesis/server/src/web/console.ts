@@ -805,9 +805,58 @@ const CONSOLE_JS = `
         el('header', { class: 'topbar' },
           el('div', { class: 'crumb' }, el('span', { class: 'dot' }), el('span', { id: 'crumb-text', text: labelFor(state.view) })),
           el('div', { class: 'top-actions', id: 'top-actions' })),
+        el('div', { id: 'pairing-banner' }),
         el('section', { class: 'view', id: 'view' }))));
 
     renderView();
+    startPairingWatch();
+  }
+
+  // --------------------------------------------------------- device pairing
+  // A TV showing a pairing code waits here until a signed-in user approves it.
+
+  function startPairingWatch() {
+    if (state.pairingTimer) clearInterval(state.pairingTimer);
+    refreshPendingPairings();
+    state.pairingTimer = setInterval(function () {
+      if (!document.getElementById('pairing-banner') || !state.token) {
+        clearInterval(state.pairingTimer);
+        state.pairingTimer = null;
+        return;
+      }
+      refreshPendingPairings();
+    }, 5000);
+  }
+
+  async function refreshPendingPairings() {
+    var host = document.getElementById('pairing-banner');
+    if (!host || host.dataset.busy) return;
+    var result;
+    try { result = await api('/auth/device/pending'); } catch (ignored) { return; }
+    host = document.getElementById('pairing-banner');
+    if (!host || host.dataset.busy) return;
+    var devices = (result && result.devices) || [];
+    host.replaceChildren.apply(host, devices.map(function (device) {
+      var label = (device.deviceName || 'A device') + (device.platform ? ' (' + device.platform + ')' : '');
+      return el('div', { class: 'banner', style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
+        el('span', { style: 'flex:1;min-width:200px', text: label + ' wants to pair. Check that it shows the code ' + device.userCode + '.' }),
+        el('button', {
+          class: 'btn small primary', type: 'button', onclick: async function (event) {
+            var button = event.currentTarget;
+            button.disabled = true;
+            host.dataset.busy = '1';
+            try {
+              await api('/auth/device/approve', { method: 'POST', body: { userCode: device.userCode } });
+              toast(label + ' is paired.', 'ok');
+            } catch (error) {
+              toast(error && error.message ? error.message : 'Could not approve this device.', 'error');
+            } finally {
+              delete host.dataset.busy;
+              refreshPendingPairings();
+            }
+          }
+        }, 'Approve'));
+    }));
   }
 
   function labelFor(view) {

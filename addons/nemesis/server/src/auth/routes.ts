@@ -93,6 +93,11 @@ export function registerAuthRoutes(app: App): void {
     return c.json(start, 201);
   });
 
+  app.get('/api/auth/device/pending', requireAuth(), async (c) => {
+    const services = servicesOf(c);
+    return c.json({ devices: await services.auth.listPendingDeviceCodes() });
+  });
+
   app.post('/api/auth/device/approve', requireAuth(), async (c) => {
     const services = servicesOf(c);
     const body = await readJsonBody(c, services.config.maxBodyBytes);

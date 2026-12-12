@@ -46,6 +46,44 @@ test('the device page client script parses', async () => {
   }
 });
 
+test('a configured pairing URL replaces the /device link, and waiting devices are listed for approval', async () => {
+  const pairingUrl = 'https://ha.test/hassio/ingress/local_nemesis';
+  const ctx = await createTestContext({ config: { pairingUrl } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const start = await jsonRequest(ctx.app, '/api/auth/device/start', {
+      method: 'POST',
+      body: { deviceName: 'Living room TV', platform: 'androidtv' },
+    });
+    assert.equal(start.status, 201, JSON.stringify(start.body));
+    assert.equal(start.body.verificationUri, pairingUrl);
+    assert.equal(start.body.verificationUriComplete, pairingUrl);
+
+    const anonymous = await jsonRequest(ctx.app, '/api/auth/device/pending');
+    assert.equal(anonymous.status, 401);
+
+    const listed = await jsonRequest(ctx.app, '/api/auth/device/pending', { headers: account.headers });
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    assert.equal(listed.body.devices.length, 1);
+    assert.equal(listed.body.devices[0].userCode, start.body.userCode);
+    assert.equal(listed.body.devices[0].deviceName, 'Living room TV');
+    assert.equal(listed.body.devices[0].platform, 'androidtv');
+    assert.equal(listed.body.devices[0].deviceCode, undefined);
+
+    const approved = await jsonRequest(ctx.app, '/api/auth/device/approve', {
+      method: 'POST',
+      headers: account.headers,
+      body: { userCode: listed.body.devices[0].userCode },
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+
+    const after = await jsonRequest(ctx.app, '/api/auth/device/pending', { headers: account.headers });
+    assert.equal(after.body.devices.length, 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('device pairing completes end to end through approve and poll', async () => {
   const ctx = await createTestContext();
   try {

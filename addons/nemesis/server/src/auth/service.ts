@@ -681,15 +681,33 @@ export class AuthService {
     );
 
     const userCode = formatUserCode(normalized);
+    const pairingUrl = this.config.pairingUrl;
     return {
       deviceCode,
       userCode,
-      verificationUri: `${this.config.publicBaseUrl}/device`,
-      verificationUriComplete: `${this.config.publicBaseUrl}/device?code=${encodeURIComponent(userCode)}`,
+      verificationUri: pairingUrl ?? `${this.config.publicBaseUrl}/device`,
+      verificationUriComplete: pairingUrl ?? `${this.config.publicBaseUrl}/device?code=${encodeURIComponent(userCode)}`,
       interval: this.config.devicePollIntervalSeconds,
       expiresIn: this.config.deviceCodeTtlSeconds,
       expiresAt,
     };
+  }
+
+  /** Devices waiting for approval right now, newest first, so a signed-in user can approve without typing the code. */
+  async listPendingDeviceCodes(): Promise<
+    { userCode: string; deviceName: string | null; platform: string | null; createdAt: string; expiresAt: string }[]
+  > {
+    const rows = await this.db.query<DeviceCodeRow>(
+      `SELECT * FROM device_codes WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 10`,
+      [this.nowString()],
+    );
+    return rows.map((row) => ({
+      userCode: formatUserCode(row.user_code),
+      deviceName: row.device_name,
+      platform: row.platform,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    }));
   }
 
   async approveDeviceCode(auth: AuthContext, userCode: string): Promise<{ userCode: string; profileId: string }> {
