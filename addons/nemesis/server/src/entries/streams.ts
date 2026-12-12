@@ -128,7 +128,11 @@ export function registerStreams(app:App){
   const server=sourceServer();
   app.post('/api/web/play/:item',requireAuth(),async c=>{
     const {library,metadata}=c.get('services');
-    const item=await library.getItem(c.get('auth').profileId,c.req.param('item'));
+    const keyParam=c.req.param('item');
+    const discovery=/^discover-(movie|series)-([1-9][0-9]{0,9})$/.exec(keyParam);
+    const item=discovery
+      ? {mediaType:discovery[1] as 'movie'|'series',tmdbId:discovery[2]!,externalIds:{} as Record<string,string>}
+      : await library.getItem(c.get('auth').profileId,keyParam);
     const type=item.mediaType;
     const {season,episode}=await c.req.json<{season:number,episode:number}>();
     if(type==='series'&&(!Number.isInteger(season)||!Number.isInteger(episode)||season<0||episode<1))

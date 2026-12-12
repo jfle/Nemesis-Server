@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.2.1"
+version: "1.2.2"
 slug: nemesis
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with browser console.
 arch:

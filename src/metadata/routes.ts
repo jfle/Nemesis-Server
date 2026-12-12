@@ -16,6 +16,20 @@ export function registerMetadataRoutes(app: App): void {
     });
   });
 
+  app.get('/api/metadata/discover', requireAuth(), async (c) => {
+    const type = optionalQuery(c, 'type') ?? 'movie';
+    const sort = optionalQuery(c, 'sort') ?? 'popular';
+    const genre = optionalQuery(c, 'genre') ?? '';
+    if (type !== 'movie' && type !== 'series') throw badRequest('Invalid type');
+    if (sort !== 'popular' && sort !== 'rated' && sort !== 'recent') throw badRequest('Invalid sort');
+    if (genre && !['28','10759','16','35','80','99','18','10751','9648','878','10765'].includes(genre)) {
+      throw badRequest('Invalid genre');
+    }
+    const page = queryInt(optionalQuery(c, 'page'), 1, { min: 1 });
+    if (page > 500) throw badRequest('Invalid page');
+    return c.json(await servicesOf(c).metadata.discover(type, sort, genre, page));
+  });
+
   app.get('/api/metadata/search', requireAuth(), async (c) => {
     const services = servicesOf(c);
     const query = requiredString({ query: c.req.query('query') }, 'query', { maxLength: 200 });

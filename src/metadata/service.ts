@@ -62,6 +62,28 @@ export class MetadataService {
     return Boolean(this.config.tmdbReadToken || this.config.tmdbApiKey);
   }
 
+  async discover(type: MediaType, sort: 'popular' | 'rated' | 'recent', genre: string, page: number) {
+    const movie = type === 'movie';
+    const date = movie ? 'primary_release_date' : 'first_air_date';
+    const key = ['discover', type, sort, genre, page].join(':');
+    const { value, cached } = await this.cached(key, async () => {
+      const body = await this.request(movie ? '/discover/movie' : '/discover/tv', {
+        include_adult: 'false', page: String(page),
+        sort_by: sort === 'recent' ? date + '.desc' : sort === 'rated' ? 'vote_average.desc' : 'popularity.desc',
+        [date + '.lte']: new Date().toISOString().slice(0, 10),
+        ...(sort === 'rated' ? { 'vote_count.gte': '200' } : {}),
+        ...(genre ? { with_genres: genre } : {}),
+      });
+      const results: MetadataSearchResult[] = [];
+      for (const raw of Array.isArray(body?.results) ? body.results : []) {
+        const record = asRecord(raw);
+        if (record && !record.adult && numberValue(record.id)) results.push(toSearchResult(record, type));
+      }
+      return { results, pages: Math.min(500, numberValue(body?.total_pages) || 1) };
+    });
+    return { ...value, cached };
+  }
+
   async search(
     query: string,
     type: 'movie' | 'series' | 'multi' = 'multi',

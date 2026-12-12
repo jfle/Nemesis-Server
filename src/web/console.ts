@@ -368,6 +368,7 @@ const CONSOLE_JS = `
   ${PLAYER}
   var NAV = [
     ['player','Web player','▶'],
+    ['discover','Discover','◈'],
     ['library', 'Library', '▦'],
     ['history', 'History', '◷'],
     ['lists', 'Lists', '≡'],
@@ -2492,7 +2493,7 @@ const CONSOLE_JS = `
 
   // -------------------------------------------------------------------- views
 
-  var VIEWS = { player: playerHome,
+  var VIEWS = { player: playerHome, discover: discoverHome,
     library: viewLibrary,
     history: viewHistory,
     lists: viewLists,

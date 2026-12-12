@@ -18,6 +18,68 @@ function pairBrowser(){
   });
   return el('div',{class:'field'},start,panel,button('Play a local file',()=>playMedia(null)));
 }
+function discoverHome(root){
+  const grid=el('div',{class:'grid'});
+  const notice=el('p',{class:'meta',role:'status'});
+  const query=el('input',{type:'search',placeholder:'Search titles…','aria-label':'Search titles'});
+  function filter(name,options){
+    return el('select',{'aria-label':name},options.map(([value,text])=>el('option',{value,text})));
+  }
+  const type=filter('Media type',[['movie','Movies'],['series','Series']]);
+  const sort=filter('Sort',[['popular','Popular'],['rated','Top rated'],['recent','New releases']]);
+  const genre=filter('Genre',[['','All genres'],['action','Action'],['16','Animation'],['35','Comedy'],['80','Crime'],['99','Documentary'],['18','Drama'],['10751','Family'],['9648','Mystery'],['sf','Science fiction']]);
+  const more=button('Load more',()=>load(page+1));
+  let page=1, revision=0, timer;
+  function show(entry){
+    const play=button('▶ Play',()=>playMedia({...entry,id:'discover-'+entry.mediaType+'-'+entry.tmdbId}));
+    play.classList.add('primary');
+    const save=button('Add to library',async()=>{
+      save.disabled=true;
+      try{
+        await loadLibraries();
+        if(!state.libraryId)throw Error('Select a library first.');
+        const {mediaType,tmdbId,title,poster,year,overview,background,originalTitle}=entry;
+        const body=Object.fromEntries(Object.entries({mediaType,tmdbId,title,poster,year,overview,background,originalTitle}).filter(([,v])=>v!=null));
+        const {item}=await api('/libraries/'+state.libraryId+'/items',{method:'POST',body});
+        state.dirty=true;
+        save.textContent='Open in library';
+        save.replaceWith(button('Open in library',()=>openItem(item.id)));
+      }catch(e){save.disabled=false;toast(e.message,'error')}
+    });
+    openModal(el('div',null,modalHeader(entry.title,[entry.year,entry.mediaType,entry.voteAverage?entry.voteAverage.toFixed(1)+' / 10':''].filter(Boolean).join(' · ')),
+      entry.background?el('img',{src:entry.background,alt:'',style:'width:100%;max-height:32vh;object-fit:cover;border-radius:12px'}):null,
+      el('p',{text:entry.overview||'No synopsis available.'}),el('div',{class:'toolbar'},play,save)));
+  }
+  async function load(next=1){
+    clearTimeout(timer);
+    const request=++revision, search=query.value.trim(), movie=type.value==='movie';
+    const id=genre.value==='action'?(movie?'28':'10759'):genre.value==='sf'?(movie?'878':'10765'):genre.value;
+    genre.disabled=sort.disabled=!!search;
+    more.hidden=true;
+    notice.textContent='Loading…';
+    if(next===1)grid.replaceChildren();
+    try{
+      const data=await api(search?'/metadata/search?type='+type.value+'&query='+encodeURIComponent(search):
+        '/metadata/discover?type='+type.value+'&sort='+sort.value+'&page='+next+(id?'&genre='+id:''));
+      if(request!==revision||!grid.isConnected)return;
+      page=next;
+      data.results.forEach(entry=>{
+        const card=el('button',{class:'card',type:'button',onclick:()=>show(entry)},
+          el('div',{class:'poster'},entry.poster?el('img',{src:entry.poster,alt:'',loading:'lazy'}):el('div',{class:'poster-fallback',text:initials(entry.title)})),
+          el('div',{class:'card-title',text:entry.title}),
+          el('div',{class:'card-sub',text:[entry.year,entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):''].filter(Boolean).join(' · ')}));
+        grid.append(card);
+      });
+      notice.textContent=grid.children.length?'':'No titles found. Try another filter.';
+      more.hidden=!!search||page>=data.pages;
+    }catch(e){if(request===revision){notice.replaceChildren(e.message+' ',button('Retry',()=>load(next)))}}
+  }
+  for(const field of [type,sort,genre])field.onchange=()=>load();
+  query.oninput=()=>{clearTimeout(timer);++revision;more.hidden=true;timer=setTimeout(()=>load(),300)};
+  query.onkeydown=e=>{if(e.key==='Enter')load()};
+  root.replaceChildren(el('h1',{text:'Discover'}),el('div',{class:'toolbar'},type,genre,sort,query),notice,grid,el('div',{style:'margin:20px auto;text-align:center'},more));
+  return load();
+}
 async function playerHome(root){
   const info=el('p',{class:'meta',style:'overflow-wrap:anywhere'});
   const list=el('div',{class:'list-items'});
@@ -28,7 +90,7 @@ async function playerHome(root){
     for(const i of page.items)shelf.append(el('div',null,posterCard(i),button(i.state.progress&&!i.state.watched?'▶ Resume':'▶ Play',()=>playMedia(i))));
   }).catch(()=>{shelf.textContent='Library unavailable.'});
   root.replaceChildren(el('h1',{text:'Web player'}),el('p',{text:'Select a library title to play automatically or resume where you left off.'}),
-    button('Browse library',()=>navigate('library')),button('Open file or URL',()=>playMedia(null)),shelf,info,el('h2',{text:'Next 30 days'}),list);
+    button('Discover',()=>navigate('discover')),button('Browse library',()=>navigate('library')),button('Open file or URL',()=>playMedia(null)),shelf,info,el('h2',{text:'Next 30 days'}),list);
   api('/server/remote').then(({remote:r,fingerprint})=>{info.textContent=r?r.url+' · SHA-256 '+(fingerprint||r.certSha256||'Certificate unavailable'):'Remote HTTPS is off. Home Assistant access is separate.'}).catch(()=>{});
   try{
     const {events}=await api('/calendar?days=30');

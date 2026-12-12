@@ -886,3 +886,36 @@ test('library items known only by TMDB id get their IMDb id filled in', async ()
     await ctx.close();
   }
 });
+test('Discover authenticates, filters, paginates and caches movie and series catalogs separately', async () => {
+  const calls: URL[] = [];
+  const ctx = await createTestContext({
+    config: { tmdbReadToken: 'test-read-token' },
+    fetch: (async (input: string) => {
+      calls.push(new URL(input));
+      return Response.json({ total_pages: 4, results: [
+        { id: 7, name: 'Example show', title: 'Example movie' }, { id: 8, adult: true },
+      ] });
+    }) as typeof fetch,
+  });
+  try {
+    const { headers } = await seedAccount(ctx.services, ctx.config);
+    const path = '/api/metadata/discover';
+    assert.equal((await jsonRequest(ctx.app, path)).status, 401);
+    for (const q of ['type=bad','genre=evil','sort=bad','page=501']) {
+      assert.equal((await jsonRequest(ctx.app, path+'?'+q, {headers})).status, 400);
+    }
+    const target = path+'?type=series&sort=rated&genre=18&page=2';
+    const result = await jsonRequest(ctx.app, target, {headers});
+    assert.equal(result.body.pages, 4);
+    assert.equal(result.body.results.length, 1);
+    assert.equal(result.body.results[0].title, 'Example show');
+    assert.equal((await jsonRequest(ctx.app, target, {headers})).body.cached, true);
+    assert.equal((await jsonRequest(ctx.app, path, {headers})).body.results[0].title, 'Example movie');
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0]!.pathname.endsWith('/discover/tv'));
+    assert.equal(calls[0]!.searchParams.get('with_genres'), '18');
+    assert.equal(calls[0]!.searchParams.get('page'), '2');
+    assert.equal(calls[0]!.searchParams.get('sort_by'), 'vote_average.desc');
+    assert.ok(calls[1]!.pathname.endsWith('/discover/movie'));
+  } finally { await ctx.close(); }
+});

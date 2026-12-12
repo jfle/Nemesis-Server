@@ -286,6 +286,7 @@ const ENDPOINTS = {
   imports: ['POST /api/import/stremio', 'GET /api/import/jobs'],
   metadata: [
     'GET /api/metadata/status',
+    'GET /api/metadata/discover',
     'GET /api/metadata/search',
     'GET /api/metadata/:mediaType/:tmdbId',
     'GET /api/metadata/series/:tmdbId/seasons/:season',
