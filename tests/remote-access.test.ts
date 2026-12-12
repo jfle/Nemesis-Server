@@ -140,6 +140,7 @@ test('paired players are handed the remote address and certificate pin', async (
       trust: 'pinned',
       certSha256: remoteTls.certSha256,
       spkiSha256: remoteTls.spkiSha256,
+      fingerprint: remoteTls.certSha256.toUpperCase().match(/../g)!.join(':'),
       notAfter: remoteTls.notAfter,
     };
     assert.deepEqual(remoteAccessInfo(ctx.config), expected);
@@ -161,6 +162,8 @@ test('paired players are handed the remote address and certificate pin', async (
       body: { deviceName: 'Living room TV', platform: 'androidtv' },
     });
     assert.equal(start.status, 201);
+    // Without a Home Assistant panel link, pairing opens the remote HTTPS address.
+    assert.equal(start.body.verificationUri, 'https://home.example.org:8788/device');
     const approved = await jsonRequest(ctx.app, '/api/auth/device/approve', {
       method: 'POST',
       headers: account.headers,
@@ -199,6 +202,7 @@ test('a CA-issued certificate is not pinned', async () => {
     assert.equal(info?.trust, 'public-ca');
     assert.equal(info?.certSha256, null);
     assert.equal(info?.spkiSha256, null);
+    assert.equal(info?.fingerprint, null);
   } finally {
     await ctx.close();
   }

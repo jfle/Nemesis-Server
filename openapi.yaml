@@ -2027,6 +2027,8 @@ components:
           { type: string, nullable: true, description: SHA-256 of the DER certificate, lowercase hex (pinned only) }
         spkiSha256:
           { type: string, nullable: true, description: SHA-256 of the public key (SPKI), base64, for OkHttp sha256/ pins (pinned only) }
+        fingerprint:
+          { type: string, nullable: true, description: "certSha256 as uppercase colon-separated pairs, as players show it (pinned only)" }
         notAfter: { type: string, format: date-time, nullable: true }
 
     DeviceStart:
