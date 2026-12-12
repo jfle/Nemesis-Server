@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- The Nemesis panel in Home Assistant now opens the **Nemesis Player** for the browser: Home (continue watching, recently added, trending), Discover, Search and Library, title pages with seasons, episodes and watched marks, add to or remove from your library, and playback.
+- Dashboard buttons can open the player straight on Discover, Search or Library (`/hassio/ingress/<slug>/discover` and so on). See **Dashboard buttons** in the documentation.
+- Browser playback streams through one AIOStreams link, set in the new `aiostreams_url` option. The old private provider list (`/data/web-providers.json`) is no longer read.
+- The admin console moved to **Console** in the player's menu (`/console`). TV pairing requests show on the player's Home page, with an Approve button.
+
 ## 1.2.7
 
 - Licensed under the **GNU GPL version 3 or later**; third-party notices are in THIRD_PARTY_NOTICES.md.

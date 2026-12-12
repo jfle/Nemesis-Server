@@ -2,6 +2,9 @@ configuration:
   tmdb_read_token:
     name: TMDB Read Token
     description: TMDB API read access token, used to look up movie and TV metadata in the console and library. Optional.
+  aiostreams_url:
+    name: AIOStreams link
+    description: Your AIOStreams manifest link (the same one you add to the Nemesis player), used to play titles in the browser player. Leave empty to browse without browser playback. The link can contain your access keys, so it is stored as a password.
   token_secret:
     name: Token Secret
     description: Secret (>= 32 characters) used to sign auth tokens. Leave empty to auto-generate one on first start and persist it in the add-on's /data volume. If you set your own, keep it secret and back it up — changing it invalidates all existing logins.
@@ -18,8 +21,8 @@ configuration:
     name: Allow insecure configuration
     description: Allow a throwaway setup (no token secret, password-less development login). Only for local development/testing — do not enable in normal use.
   console_enabled:
-    name: Enable browser console
-    description: Serve the browser admin console at the root URL. Disable to expose only the API.
+    name: Enable browser player and console
+    description: Serve the Nemesis browser player at the root URL (the Home Assistant panel) and the admin console at /console. Disable to expose only the API.
   public_host:
     name: Remote access host
     description: Your DynDNS name (e.g. myhome.duckdns.org) or static public IP address. Leave empty to keep Nemesis on the home network only. When set, the add-on serves HTTPS on container port 8788 for your router to forward, and paired players are given this address.

@@ -1,8 +1,9 @@
 # Nemesis Server (Home Assistant add-on)
 
 Profile, library, viewing-history and ratings server for the
-[Nemesis player](https://github.com/jfle/Nemesis), with a browser console for
-administering profiles, library items and pairing. Runs as a local
+[Nemesis player](https://github.com/jfle/Nemesis), with a browser player in
+the Home Assistant sidebar (Discover, Search, Library and playback) and an
+admin console for profiles, library items and pairing. Runs as a local
 Home Assistant add-on — no cloud account needed.
 
 ## Install
@@ -33,13 +34,14 @@ database and token secret live in the add-on's `/data` and are kept.
 
 | Option | Purpose |
 | --- | --- |
-| `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the console and library. Optional. |
+| `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the player, console and library. Needed for Discover and Search. |
+| `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the Nemesis player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
 | `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
 | `pairing_url` | Optional. The page a TV's pairing QR code opens. Leave empty: it opens this add-on's Home Assistant panel (through Nabu Casa when set, otherwise on the home network), which signs the phone in and lists the waiting TV. |
 | `allow_insecure_config` | Start even when recommended settings are missing. For local testing only. |
-| `console_enabled` | Serve the browser console at `/`. Turn off to expose only the API. |
+| `console_enabled` | Serve the browser player at `/` (the sidebar panel) and the admin console at `/console`. Turn off to expose only the API. |
 | `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps Nemesis on the home network. |
 | `public_port` | External port players use from outside; your router forwards it to Home Assistant's port `8788`. Default `8788`. |
 | `ssl_certfile` / `ssl_keyfile` | Certificate and key in `/ssl` (Let's Encrypt / DuckDNS add-ons write `fullchain.pem` / `privkey.pem`). If they are missing, a self-signed certificate is generated once in `/data/tls` and players pin it. |
@@ -140,20 +142,77 @@ rebuilds; only the image contents change.
 - **Console 404s:** usually means `console_enabled` is off, or you
   are hitting a different service on port 8787.
 
-## Browser playback
+## Browser player
 
-Open **Web player** in the Nemesis console or visit `/web-player` on the LAN.
-Select **Play** or **Resume** on a library title, or open a series and choose
-an episode. **Next source** switches releases. Manual file and URL playback
-are separate options.
+Select **Nemesis** in the Home Assistant sidebar. The panel opens the
+Nemesis Player for the browser, signed in as your Home Assistant user:
 
-Automatic playback requires the Node server, FFmpeg and ffprobe (included in
-the add-on). Store a JSON array of direct provider manifest URLs in
-`/data/web-providers.json` inside the add-on. For standalone Node deployments,
-set `WEB_PROVIDERS` to the private file path. Restrict the file to the server
-account. Provider URLs can contain access keys. All signed-in users share the
-configured providers, so disable development login before granting access to
-other users. The source archive does not include credentials.
+- **Home**: continue watching, titles recently added to your library, and
+  trending and popular films and series.
+- **Discover**: films or series by catalog (popular, trending, new, top
+  rated, Greek) and genre, loading more as you scroll.
+- **Search**: films and series by title.
+- **Library**: your profile's library with filters (movies, series, in
+  progress, unwatched) and sorting.
+- A **title page** with Play or Resume, add to or remove from your library,
+  seasons and episodes with your watched marks, and cast.
+
+The admin tools (history, lists, ratings, import, account and devices) are in
+the **Console**, linked at the bottom of the menu and at `/console`.
+
+On the home network the same player is at `http://<homeassistant-ip>:8787/`.
+
+### Playback
+
+Browser playback streams through one source: your AIOStreams link in the
+`aiostreams_url` option. AIOStreams combines and ranks the add-ons you set up
+there; the server builds no provider links of its own. It needs FFmpeg and
+ffprobe (included in the add-on) and converts compatible direct HTTPS
+sources to HLS. **Next source** switches releases. For standalone Node
+deployments set `AIOSTREAMS_URL`. The link can contain access keys and all
+signed-in users share it, so disable development login before granting
+access to other users.
+
+### Dashboard buttons
+
+The player can open on a given page, so a dashboard button can take you
+straight to Discover, Search or Library. Add a card like this to a dashboard
+(Edit dashboard, Add card, Manual):
+
+```yaml
+type: grid
+columns: 4
+square: false
+cards:
+  - type: button
+    name: Nemesis
+    icon: mdi:play-box-outline
+    tap_action:
+      action: navigate
+      navigation_path: /hassio/ingress/local_nemesis
+  - type: button
+    name: Discover
+    icon: mdi:compass-outline
+    tap_action:
+      action: navigate
+      navigation_path: /hassio/ingress/local_nemesis/discover
+  - type: button
+    name: Search
+    icon: mdi:magnify
+    tap_action:
+      action: navigate
+      navigation_path: /hassio/ingress/local_nemesis/search
+  - type: button
+    name: Library
+    icon: mdi:bookshelf
+    tap_action:
+      action: navigate
+      navigation_path: /hassio/ingress/local_nemesis/library
+```
+
+The add-on's slug is the part after `/hassio/ingress/` in the address bar
+when the Nemesis panel is open (`local_nemesis` for a local install; an
+install from the add-on store uses a different prefix).
 
 The server converts compatible direct HTTPS sources to HLS. It supports two
 concurrent conversions. Subtitle preference is Greek, English, German, then
