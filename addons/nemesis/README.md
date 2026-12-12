@@ -161,3 +161,22 @@ French. Embedded text follows the video clock. For external captions the
 player checks file and release matches and applies timing corrections when
 multiple samples agree. Episode recaps and intros skip automatically when
 timing markers are available. Choose **Undo** to return to a skipped section.
+
+## Player sensors and cinema mode
+
+When the **Mosquitto broker** add-on runs, Nemesis Server adds sensors to each
+Nemesis player's MQTT device (**Settings → Devices & services → MQTT**). The
+broker credentials come from Supervisor, so there is nothing to set up.
+
+- **Playback active**: on while playing, paused or buffering, off when stopped,
+  unavailable when the player is offline. Use it for cinema mode.
+- **Player connected**: tells a disconnect apart from a stop.
+- **Playing**, **Paused**, **Buffering**: one sensor per state.
+- **Playback session**: the playback state, with the latest details as attributes.
+- Detail sensors (media type, IMDb ID, season, episode, position, duration,
+  remaining time, progress, resolution, source, playback engine) become
+  available when the player reports them.
+
+The broker keeps the last playback state, so restarting the add-on does not
+interrupt an automation. Limit broker access to trusted devices.
+

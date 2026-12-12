@@ -57,6 +57,13 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
   intro and recap skipping with Undo. It needs your own stream provider
   links in the add-on's private settings (see the add-on documentation).
 
+### Cinema mode built in
+- With the Mosquitto broker add-on running, every Nemesis player gets
+  **Playback active**, **Playing**, **Paused**, **Buffering** and **Player
+  connected** sensors in Home Assistant, plus a **Playback session** sensor
+  with the title and progress. Dim the lights when a film starts and bring
+  them back on stop, with no YAML and no polling.
+
 ### Remote access, done safely
 - Optional: set your DynDNS name or static public IP and forward one port on
   your router. Players switch to the remote address automatically when they

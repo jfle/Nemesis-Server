@@ -271,6 +271,9 @@ try {
   setIfUnset('HOST', '0.0.0.0');
 
   await import('./dist/entries/node.js');
+  // Player sensors in Home Assistant over MQTT (when the Mosquitto add-on runs).
+  void import('./discovery.mjs').then(({ startDiscovery }) => startDiscovery())
+    .catch(() => console.warn('[nemesis-addon] Could not start MQTT discovery'));
 } catch (error) {
   console.error('Failed to start nemesis-server (add-on entry):', error);
   process.exitCode = 1;
