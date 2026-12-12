@@ -126,7 +126,7 @@ try {
       // links open the add-on's panel in the HA frontend instead: it signs the
       // user in, opens the console, and the console lists the waiting device.
       if (addonSlug && !process.env.PAIRING_URL) {
-        process.env.PAIRING_URL = `${origin}/hassio/ingress/${addonSlug}`;
+        process.env.PAIRING_URL = `${origin}/app/${addonSlug}`;
         console.log('[nemesis-addon] Pairing links open the Home Assistant panel of this add-on');
       }
     } else {
