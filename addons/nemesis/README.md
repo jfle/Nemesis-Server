@@ -21,7 +21,7 @@ Home Assistant add-on — no cloud account needed.
    Assistant user.
 5. Install the Nemesis player APK on the TV (see the player's
    [releases](https://github.com/jfle/Nemesis/releases/latest)), open
-   **Settings → Nemesis Server & NemeStreams**, enter this Home Assistant host's address
+   **Settings → Nemesis Server & stream source**, enter this Home Assistant host's address
    (for example `192.168.1.10`, port 8787 is added for you) and pair:
    scan the QR code with a phone signed in to Home Assistant, or open the
    **Nemesis** panel, which lists the waiting TV, and approve it.

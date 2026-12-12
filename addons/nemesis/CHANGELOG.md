@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.8
+
+- Install guides now name the player's settings page as it appears: **Settings › Nemesis Server & stream source**.
+
 ## 1.2.7
 
 - Licensed under the **GNU GPL version 3 or later**; third-party notices are in THIRD_PARTY_NOTICES.md.
