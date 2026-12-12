@@ -173,6 +173,13 @@ deployments set `AIOSTREAMS_URL`. The link can contain access keys and all
 signed-in users share it, so disable development login before granting
 access to other users.
 
+It supports two
+concurrent conversions. Subtitle preference is Greek, English, German, then
+French. Embedded text follows the video clock. For external captions the
+player checks file and release matches and applies timing corrections when
+multiple samples agree. Episode recaps and intros skip automatically when
+timing markers are available. Choose **Undo** to return to a skipped section.
+
 ### Dashboard buttons
 
 The player can open on a given page, so a dashboard button can take you
@@ -213,13 +220,6 @@ cards:
 The add-on's slug is the part after `/hassio/ingress/` in the address bar
 when the Nemesis panel is open (`local_nemesis` for a local install; an
 install from the add-on store uses a different prefix).
-
-The server converts compatible direct HTTPS sources to HLS. It supports two
-concurrent conversions. Subtitle preference is Greek, English, German, then
-French. Embedded text follows the video clock. For external captions the
-player checks file and release matches and applies timing corrections when
-multiple samples agree. Episode recaps and intros skip automatically when
-timing markers are available. Choose **Undo** to return to a skipped section.
 
 ## Player sensors and cinema mode
 
