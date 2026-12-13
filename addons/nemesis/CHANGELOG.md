@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- **Nemesis players as media players in Home Assistant.** The add-on installs the Nemesis Player integration (restart Home Assistant once). Every player then shows up under **Discovered**: add it and control it from Home Assistant with play, pause, stop, seek, next episode, volume, mute and play a title, with the title, episode, poster and position on the media player. The media player sits on the player's MQTT device with its sensors.
+- Paired players on the home network get the MQTT broker login from the server, so they need no broker settings (needs a player release that includes it).
+- Players set up by hand with the earlier local integration keep their media player and entity id; it now follows the player over MQTT.
+- New option `home_assistant_integration` (on by default). The add-on needs write access to the Home Assistant configuration folder for this.
+
 ## 1.3.0
 
 - The Nemesis panel in Home Assistant now opens the **Nemesis Player** for the browser: Home (continue watching, recently added, trending), Discover, Search and Library, title pages with seasons, episodes and watched marks, add to or remove from your library, and playback.

@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.3.0"
+version: "1.4.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with a browser player in the Home Assistant sidebar.
@@ -15,7 +15,8 @@ ports:
 ports_description:
   8787/tcp: Home network (HTTP)
   8788/tcp: Remote access (HTTPS) - forward this from your router
-# Player sensors: broker credentials come from Supervisor when Mosquitto runs.
+# Player sensors and media players: broker credentials come from Supervisor
+# when Mosquitto runs; paired players on the home network get them too.
 services:
   - mqtt:want
 ingress: true
@@ -24,12 +25,16 @@ panel_icon: mdi:play-box-outline
 panel_title: Nemesis
 panel_admin: false
 map:
-  - homeassistant_config
+  # Read-write: the add-on keeps custom_components/nemesis_player up to date.
+  - type: homeassistant_config
+    read_only: false
   - ssl
 watchdog: http://[HOST]:8787/health
 # Reads the host's home network address and Home Assistant port (GET
 # /network/info, /core/info) so pairing links work without hand-entered URLs.
 hassio_api: true
+# Tells you when Home Assistant needs a restart to load the Nemesis integration.
+homeassistant_api: true
 options:
   tmdb_read_token: ""
   aiostreams_url: ""
@@ -39,6 +44,7 @@ options:
   pairing_url: ""
   allow_insecure_config: false
   console_enabled: true
+  home_assistant_integration: true
   public_host: ""
   public_port: 8788
   ssl_certfile: fullchain.pem
@@ -52,6 +58,7 @@ schema:
   pairing_url: str?
   allow_insecure_config: bool
   console_enabled: bool
+  home_assistant_integration: bool?
   public_host: str
   public_port: port
   ssl_certfile: str

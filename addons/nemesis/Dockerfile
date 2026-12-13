@@ -14,7 +14,8 @@ COPY server/src ./src
 COPY server/migrations ./migrations
 COPY server/README.md ./README.md
 
-COPY addon-entry.mjs discovery.mjs config.yaml ./
+COPY addon-entry.mjs discovery.mjs integration.mjs config.yaml ./
+COPY integration/nemesis_player ./integration/nemesis_player
 
 RUN npm run build && npm prune --omit=dev
 

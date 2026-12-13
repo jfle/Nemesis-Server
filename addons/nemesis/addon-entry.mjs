@@ -273,8 +273,11 @@ try {
 
   await import('./dist/entries/node.js');
   // Player sensors in Home Assistant over MQTT (when the Mosquitto add-on runs).
-  void import('./discovery.mjs').then(({ startDiscovery }) => startDiscovery())
+  void import('./discovery.mjs').then(({ startDiscovery }) => startDiscovery({ lanIp }))
     .catch(() => console.warn('[nemesis-addon] Could not start MQTT discovery'));
+  // Media players in Home Assistant: the Nemesis Player integration, kept in step with this add-on.
+  void import('./integration.mjs').then(({ startIntegration }) => startIntegration(options))
+    .catch(() => console.warn('[nemesis-addon] Could not install the Nemesis integration'));
 } catch (error) {
   console.error('Failed to start nemesis-server (add-on entry):', error);
   process.exitCode = 1;

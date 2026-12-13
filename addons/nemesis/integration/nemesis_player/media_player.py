@@ -1,0 +1,349 @@
+"""A Nemesis player as a Home Assistant media player, fed and controlled over MQTT."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components import mqtt
+from homeassistant.components.media_player import (
+    MediaPlayerEntity,
+    MediaPlayerEntityFeature,
+    MediaPlayerState,
+    MediaType,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+from .const import CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, topic
+
+_LOGGER = logging.getLogger(__name__)
+FEATURE = MediaPlayerEntityFeature
+CONTENT_ID = re.compile(r"tt[0-9]{1,10}(?::[0-9]{1,4}:[0-9]{1,5})?")
+DEEP_LINK = re.compile(r"nemesis://play/(movie|series)/(tt[0-9]{1,10}(?::[0-9]{1,4}:[0-9]{1,5})?)")
+PLAYBACK = {
+    "playing": MediaPlayerState.PLAYING,
+    "paused": MediaPlayerState.PAUSED,
+    "buffering": MediaPlayerState.BUFFERING,
+}
+VOLUME_COMMANDS = {"volume_set", "volume_up", "volume_down", "mute"}
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    """Create the media player."""
+    async_add_entities([NemesisPlayer(entry)])
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _json(payload: str) -> dict[str, Any]:
+    try:
+        value = json.loads(payload)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+class NemesisPlayer(MediaPlayerEntity):
+    """Playback, artwork, position and volume come from the player itself; so do the controls."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:play-box-outline"
+    _attr_media_image_remotely_accessible = True
+    _attr_app_name = "Nemesis Player"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._player: str = entry.data[CONF_PLAYER]
+        self._remote: str | None = entry.data.get(CONF_REMOTE)
+        self._volume_entity: str | None = entry.data.get(CONF_VOLUME)
+        self._attr_unique_id = entry.entry_id
+        if entry.data.get(CONF_NAME):
+            # Players set up before discovery keep the name (and entity id) they had.
+            self._attr_name = entry.data[CONF_NAME]
+        else:
+            self._attr_has_entity_name = True
+            self._attr_name = None
+        self._attr_device_info = DeviceInfo(identifiers={("mqtt", self._player)})
+        self._online = False
+        self._playback = "stopped"
+        self._details: dict[str, Any] = {}
+        self._details_at: datetime | None = None
+        self._volume: dict[str, Any] = {}
+        self._commands: set[str] = set()
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if not await mqtt.async_wait_for_mqtt_client(self.hass):
+            raise HomeAssistantError("MQTT is not available")
+
+        @callback
+        def availability(msg: mqtt.ReceiveMessage) -> None:
+            self._online = msg.payload == "online"
+            self.async_write_ha_state()
+
+        @callback
+        def playback(msg: mqtt.ReceiveMessage) -> None:
+            self._playback = str(msg.payload).lower()
+            self.async_write_ha_state()
+
+        @callback
+        def details(msg: mqtt.ReceiveMessage) -> None:
+            self._details = _json(msg.payload)
+            stamp = self._details.get("updated_at")
+            self._details_at = (dt_util.parse_datetime(stamp) if isinstance(stamp, str) else None) or dt_util.utcnow()
+            self.async_write_ha_state()
+
+        @callback
+        def volume(msg: mqtt.ReceiveMessage) -> None:
+            self._volume = _json(msg.payload)
+            self.async_write_ha_state()
+
+        @callback
+        def info(msg: mqtt.ReceiveMessage) -> None:
+            commands = _json(msg.payload).get("commands")
+            self._commands = {c for c in commands if isinstance(c, str)} if isinstance(commands, list) else set()
+            self.async_write_ha_state()
+
+        for leaf, handler in (
+            ("availability", availability),
+            ("playback", playback),
+            ("details", details),
+            ("volume", volume),
+            ("info", info),
+        ):
+            self.async_on_remove(await mqtt.async_subscribe(self.hass, topic(self._player, leaf), handler, qos=1))
+
+        watched = [entity for entity in (self._remote, self._volume_entity) if entity]
+        if watched:
+
+            @callback
+            def changed(_event: Event) -> None:
+                self.async_write_ha_state()
+
+            self.async_on_remove(async_track_state_change_event(self.hass, watched, changed))
+
+    # ------------------------------------------------------------------ helpers
+    def _state_of(self, entity_id: str | None) -> State | None:
+        if not entity_id:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        return state
+
+    @property
+    def _active(self) -> bool:
+        return self._online and self._playback in PLAYBACK
+
+    async def _command(self, command: str, **data: Any) -> None:
+        if not self._online:
+            raise HomeAssistantError("The Nemesis player is offline")
+        await mqtt.async_publish(
+            self.hass, topic(self._player, "command"), json.dumps({"command": command, **data}), qos=1, retain=False
+        )
+
+    async def _remote_call(self, service: str, **data: Any) -> None:
+        if not self._state_of(self._remote):
+            raise HomeAssistantError("The Android TV remote is unavailable")
+        await self.hass.services.async_call(
+            "remote", service, {ATTR_ENTITY_ID: self._remote, **data}, blocking=True, context=self._context
+        )
+
+    async def _volume_call(self, service: str, **data: Any) -> None:
+        await self.hass.services.async_call(
+            "media_player", service, {ATTR_ENTITY_ID: self._volume_entity, **data}, blocking=True, context=self._context
+        )
+
+    @property
+    def _volume_device(self) -> State | None:
+        state = self._state_of(self._volume_entity)
+        return state if state and state.state != "off" else None
+
+    # ------------------------------------------------------------------ state
+    @property
+    def state(self) -> MediaPlayerState:
+        # A player that is offline (TV box off, app closed) shows as off rather than unavailable.
+        remote = self._state_of(self._remote)
+        if remote and remote.state == "off":
+            return MediaPlayerState.OFF
+        if not self._online:
+            return MediaPlayerState.OFF
+        return PLAYBACK.get(self._playback, MediaPlayerState.IDLE)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attributes: dict[str, Any] = {"player_id": self._player}
+        for key in ("player", "resolution", "progress"):
+            if self._active and self._details.get(key) not in (None, ""):
+                attributes[key] = self._details[key]
+        return attributes
+
+    def _detail(self, key: str) -> Any:
+        return self._details.get(key) if self._active else None
+
+    @property
+    def media_title(self) -> str | None:
+        return self._detail("episode_title") or self._detail("title")
+
+    @property
+    def media_series_title(self) -> str | None:
+        return self._detail("title") if self._detail("media_type") == "episode" else None
+
+    @property
+    def media_season(self) -> str | None:
+        season = self._detail("season")
+        return str(season) if season is not None else None
+
+    @property
+    def media_episode(self) -> str | None:
+        episode = self._detail("episode_number")
+        return str(episode) if episode is not None else None
+
+    @property
+    def media_content_type(self) -> MediaType | None:
+        return {"movie": MediaType.MOVIE, "episode": MediaType.EPISODE}.get(self._detail("media_type"))
+
+    @property
+    def media_content_id(self) -> str | None:
+        value = self._detail("id") or self._detail("imdb_id")
+        return value if isinstance(value, str) and CONTENT_ID.fullmatch(value) else None
+
+    @property
+    def media_duration(self) -> int | None:
+        duration = _number(self._detail("duration"))
+        return int(duration) if duration and duration > 0 else None
+
+    @property
+    def media_position(self) -> int | None:
+        position = _number(self._detail("position"))
+        if position is None:
+            return None
+        duration = self.media_duration
+        return max(0, min(int(position), duration)) if duration else max(0, int(position))
+
+    @property
+    def media_position_updated_at(self) -> datetime | None:
+        return self._details_at if self._active else None
+
+    @property
+    def media_image_url(self) -> str | None:
+        poster = self._detail("poster")
+        return poster if isinstance(poster, str) and poster.startswith("https://") else None
+
+    @property
+    def source(self) -> str | None:
+        source = self._detail("source")
+        return {"online": "Online", "downloaded": "Downloads"}.get(source, source) if isinstance(source, str) else None
+
+    @property
+    def volume_level(self) -> float | None:
+        if device := self._volume_device:
+            return _number(device.attributes.get("volume_level"))
+        return _number(self._volume.get("level")) if self._online else None
+
+    @property
+    def is_volume_muted(self) -> bool | None:
+        if device := self._volume_device:
+            return device.attributes.get("is_volume_muted")
+        muted = self._volume.get("muted")
+        return muted if self._online and isinstance(muted, bool) else None
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        features = FEATURE(0)
+        if self._state_of(self._remote):
+            features |= FEATURE.TURN_ON | FEATURE.TURN_OFF
+        if self._online:
+            features |= FEATURE.PLAY_MEDIA | FEATURE.TURN_ON
+            if self._active:
+                features |= FEATURE.PLAY | FEATURE.PAUSE | FEATURE.STOP
+                if self.media_duration:
+                    features |= FEATURE.SEEK
+                if self._details.get("can_next"):
+                    features |= FEATURE.NEXT_TRACK
+            if self._volume_device is None and VOLUME_COMMANDS <= self._commands:
+                features |= FEATURE.VOLUME_SET | FEATURE.VOLUME_STEP | FEATURE.VOLUME_MUTE
+        if device := self._volume_device:
+            features |= FEATURE(device.attributes.get(ATTR_SUPPORTED_FEATURES, 0)) & (
+                FEATURE.VOLUME_SET | FEATURE.VOLUME_STEP | FEATURE.VOLUME_MUTE
+            )
+        return features
+
+    # ------------------------------------------------------------------ actions
+    async def async_turn_on(self) -> None:
+        if self._state_of(self._remote):
+            await self._remote_call("turn_on", activity="nemesis://open/home")
+        else:
+            await self._command("open")
+
+    async def async_turn_off(self) -> None:
+        await self._remote_call("turn_off")
+
+    async def async_media_play(self) -> None:
+        await self._command("play")
+
+    async def async_media_pause(self) -> None:
+        await self._command("pause")
+
+    async def async_media_stop(self) -> None:
+        await self._command("stop")
+
+    async def async_media_seek(self, position: float) -> None:
+        await self._command("seek", position=max(0.0, float(position)))
+
+    async def async_media_next_track(self) -> None:
+        await self._command("next")
+
+    async def async_play_media(self, media_type: MediaType | str, media_id: str, **kwargs: Any) -> None:
+        link = DEEP_LINK.fullmatch(media_id)
+        if link:
+            kind, media_id = link.group(1), link.group(2)
+        elif CONTENT_ID.fullmatch(media_id):
+            kind = "series" if ":" in media_id or media_type in (MediaType.TVSHOW, MediaType.EPISODE) else "movie"
+        else:
+            raise ServiceValidationError(
+                "Use an IMDb id like tt1219024, an episode id like tt1219024:1:1, or a nemesis://play/… link"
+            )
+        await self._command("play_media", id=media_id, type=kind)
+
+    async def async_set_volume_level(self, volume: float) -> None:
+        if self._volume_device:
+            await self._volume_call("volume_set", volume_level=volume)
+        else:
+            await self._command("volume_set", level=max(0.0, min(1.0, float(volume))))
+
+    async def async_mute_volume(self, mute: bool) -> None:
+        if self._volume_device:
+            await self._volume_call("volume_mute", is_volume_muted=mute)
+        else:
+            await self._command("mute", muted=bool(mute))
+
+    async def async_volume_up(self) -> None:
+        if self._volume_device:
+            await self._volume_call("volume_up")
+        else:
+            await self._command("volume_up")
+
+    async def async_volume_down(self) -> None:
+        if self._volume_device:
+            await self._volume_call("volume_down")
+        else:
+            await self._command("volume_down")
