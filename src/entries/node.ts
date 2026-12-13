@@ -1,3 +1,4 @@
+import { attachControl } from '../homeassistant/control.js';
 import { registerPlayerSource } from './player-source.js';
 import { registerStreams } from './streams.js';
 import { serve } from '@hono/node-server';
@@ -118,6 +119,8 @@ async function main(): Promise<void> {
   }
 
   const services = createServices(db, config);
+  const controlPath = process.env.NEMESIS_HA_SOCKET;
+  const closeControl = controlPath ? attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token)) : undefined;
   const backfillImdb = (): void => {
     void services.importer
       .backfillImdbIds(500)
@@ -148,6 +151,7 @@ async function main(): Promise<void> {
     clearInterval(housekeeping);
     if (certReload) clearInterval(certReload);
     publicServer?.close();
+    closeControl?.();
     server.close(() => {
       void db.close().finally(() => process.exit(0));
     });

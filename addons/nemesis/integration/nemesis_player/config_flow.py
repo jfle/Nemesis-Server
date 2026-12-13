@@ -15,6 +15,7 @@ except ImportError:  # Home Assistant before 2025.1
     from homeassistant.components.mqtt import MqttServiceInfo  # type: ignore[attr-defined,no-redef]
 
 from . import known_players
+from .control import active_players
 from .const import AVAILABILITY, CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, DOMAIN
 
 
@@ -61,7 +62,7 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Pick one of the players Home Assistant already knows from MQTT."""
         configured = {entry.unique_id for entry in self._async_current_entries()}
-        players = {key: name for key, name in known_players(self.hass).items() if key not in configured}
+        players = {key: name for key, name in (await active_players(self.hass) | known_players(self.hass)).items() if key not in configured}
         if not players:
             return self.async_abort(reason="no_players")
         if user_input is not None:
@@ -77,7 +78,7 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
         """Change the player, and the optional Android TV remote (power) and volume device."""
         entry = self._get_reconfigure_entry()
         others = {e.unique_id for e in self._async_current_entries() if e.entry_id != entry.entry_id}
-        players = {key: name for key, name in known_players(self.hass).items() if key not in others}
+        players = {key: name for key, name in (await active_players(self.hass) | known_players(self.hass)).items() if key not in others}
         if entry.data.get(CONF_PLAYER) and entry.data[CONF_PLAYER] not in players:
             players[entry.data[CONF_PLAYER]] = entry.data[CONF_PLAYER]
         errors: dict[str, str] = {}

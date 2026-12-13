@@ -1,4 +1,4 @@
-"""A Nemesis player as a Home Assistant media player, fed and controlled over MQTT."""
+"""A Nemesis player as a Home Assistant media player, controlled by the paired server."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import mqtt_devices
+from .control import connect
 from .const import CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, topic
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,12 +105,14 @@ class NemesisPlayer(MediaPlayerEntity):
         self._details_at: datetime | None = None
         self._volume: dict[str, Any] = {}
         self._commands: set[str] = set()
+        self._writer: asyncio.StreamWriter | None = None
+        self._native = False
         self._browse_requests: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if not await mqtt.async_wait_for_mqtt_client(self.hass):
-            raise HomeAssistantError("MQTT is not available")
+        task = self.hass.async_create_background_task(self._listen(), "Nemesis control " + self._player)
+        self.async_on_remove(task.cancel)
 
         @callback
         def availability(msg: mqtt.ReceiveMessage) -> None:
@@ -139,17 +142,28 @@ class NemesisPlayer(MediaPlayerEntity):
             self._commands = {c for c in commands if isinstance(c, str)} if isinstance(commands, list) else set()
             self.async_write_ha_state()
 
-        for leaf, handler in (
-            # Subscribe for the entity lifetime. HA batches MQTT subscriptions, so
-            # subscribing immediately before publishing loses fast replies.
-            ("browse", self._browse_reply),
-            ("availability", availability),
-            ("playback", playback),
-            ("details", details),
-            ("volume", volume),
-            ("info", info),
+        # Older players continue to work when the broker integration is already loaded.
+        if "mqtt" in self.hass.config.components and any(
+            entry.state.value == "loaded" for entry in self.hass.config_entries.async_entries("mqtt")
         ):
-            self.async_on_remove(await mqtt.async_subscribe(self.hass, topic(self._player, leaf), handler, qos=1))
+            def legacy(handler):
+                @callback
+                def deliver(message):
+                    if not self._native:
+                        handler(message)
+                return deliver
+
+            for leaf, handler in (
+                # Subscribe for the entity lifetime. HA batches MQTT subscriptions, so
+                # subscribing immediately before publishing loses fast replies.
+                ("browse", self._browse_reply),
+                ("availability", availability),
+                ("playback", playback),
+                ("details", details),
+                ("volume", volume),
+                ("info", info),
+            ):
+                self.async_on_remove(await mqtt.async_subscribe(self.hass, topic(self._player, leaf), legacy(handler), qos=1))
 
         watched = [entity for entity in (self._remote, self._volume_entity) if entity]
         if watched:
@@ -173,9 +187,56 @@ class NemesisPlayer(MediaPlayerEntity):
     def _active(self) -> bool:
         return self._online and self._playback in PLAYBACK
 
+    async def _listen(self) -> None:
+        while True:
+            try:
+                reader, writer = await connect(self.hass)
+                self._writer = writer
+                writer.write((json.dumps({"player": self._player}) + "\n").encode())
+                await writer.drain()
+                while line := await reader.readline():
+                    payload = json.loads(line)
+                    if payload.get("event") == "browse":
+                        self._resolve_reply(payload)
+                        continue
+                    if payload.get("event") == "state":
+                        self._native = True
+                        self._online = True
+                        self._playback = payload.get("playback", "stopped")
+                        self._details = payload.get("details") or {}
+                        self._details_at = dt_util.utcnow()
+                        self._volume = payload.get("volume") or {}
+                        self._commands = set(payload.get("commands", []))
+                    elif self._native:
+                        self._online = False
+                    self.async_write_ha_state()
+            except (OSError, ValueError, TypeError) as err:
+                _LOGGER.debug("Nemesis control reconnecting: %s", err)
+            finally:
+                if self._writer is not None:
+                    self._writer.close()
+                    self._writer = None
+                if self._native:
+                    self._online = False
+                    self.async_write_ha_state()
+                    for future in self._browse_requests.values():
+                        if not future.done():
+                            future.set_result({"error": True})
+            await asyncio.sleep(3)
+
     async def _command(self, command: str, **data: Any) -> None:
         if not self._online:
             raise HomeAssistantError("The Nemesis player is offline")
+        if self._native:
+            writer = self._writer
+            if writer is None or writer.is_closing():
+                raise HomeAssistantError("Nemesis Server is reconnecting")
+            try:
+                writer.write((json.dumps({"command": command, **data}) + "\n").encode())
+                await writer.drain()
+            except OSError as err:
+                raise HomeAssistantError("Nemesis Server disconnected") from err
+            return
         await mqtt.async_publish(
             self.hass, topic(self._player, "command"), json.dumps({"command": command, **data}), qos=1, retain=False
         )
@@ -210,7 +271,7 @@ class NemesisPlayer(MediaPlayerEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        attributes: dict[str, Any] = {"player_id": self._player}
+        attributes: dict[str, Any] = {"player_id": self._player, "transport": "native" if self._native else "mqtt" if self._online else "offline"}
         for key in ("player", "resolution", "progress"):
             if self._active and self._details.get(key) not in (None, ""):
                 attributes[key] = self._details[key]
@@ -336,7 +397,9 @@ class NemesisPlayer(MediaPlayerEntity):
 
     @callback
     def _browse_reply(self, msg: mqtt.ReceiveMessage) -> None:
-        payload = _json(msg.payload)
+        self._resolve_reply(_json(msg.payload))
+
+    def _resolve_reply(self, payload: dict[str, Any]) -> None:
         nonce = payload.get("request")
         if isinstance(nonce, str):
             response = self._browse_requests.get(nonce)

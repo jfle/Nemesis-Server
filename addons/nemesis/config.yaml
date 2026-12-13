@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.5.1"
+version: "1.6.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with a browser player in the Home Assistant sidebar.
@@ -15,7 +15,7 @@ ports:
 ports_description:
   8787/tcp: Home network (HTTP)
   8788/tcp: Remote access (HTTPS) - forward this from your router
-# Player sensors and media players: broker credentials come from Supervisor
+# Optional sensors and legacy players: broker credentials come from Supervisor
 # when Mosquitto runs; paired players on the home network get them too.
 services:
   - mqtt:want

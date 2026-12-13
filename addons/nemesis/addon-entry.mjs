@@ -271,6 +271,9 @@ try {
   setIfUnset('PORT', '8787');
   setIfUnset('HOST', '0.0.0.0');
 
+  if (options.home_assistant_integration !== false && existsSync('/homeassistant')) {
+    process.env.NEMESIS_HA_SOCKET = '/homeassistant/.nemesis-control.sock';
+  }
   await import('./dist/entries/node.js');
   // Player sensors in Home Assistant over MQTT (when the Mosquitto add-on runs).
   void import('./discovery.mjs').then(({ startDiscovery }) => startDiscovery({ lanIp }))

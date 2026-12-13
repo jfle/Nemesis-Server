@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0
+
+Nemesis Player 6.5 connects to the server on the home network for Home Assistant browsing, commands and status. Restart Core once to load integration 2.2.0. Existing devices retain their entity IDs. MQTT stays optional for sensors and older players.
+
 ## 1.5.1
 
 Keep the Home Assistant media browser subscribed while players are connected so cached Library and Discover results arrive reliably. Skip unrelated device identifiers during discovery. Restart Core once after the update.

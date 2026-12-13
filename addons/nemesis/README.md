@@ -246,16 +246,11 @@ stop, seek, next episode, volume and mute, the title and episode on screen with
 its poster, position and source, and **play a title** (`media_player.play_media`
 with an IMDb id such as `tt1219024`, or `tt1219024:1:2` for an episode).
 
-1. With the **Mosquitto broker** add-on running, this add-on installs the
-   **Nemesis Player** integration into `custom_components` and shows a
-   notification. Restart Home Assistant once.
-2. Players paired with this server report to the broker by themselves (an
-   up-to-date player, **Use the Nemesis Server's broker** in Settings › Integrations,
-   on by default). The add-on hands them the broker login only on the home
-   network address, never on the remote-access port.
-3. Each player then appears under **Settings → Devices & services →
-   Discovered**. Press **Add**. The media player joins the player's MQTT device,
-   next to its sensors.
+1. Enable the Nemesis Player integration in this app and restart Home Assistant Core after the install notification.
+2. Open Nemesis Player 6.5 or later on your home network and pair it with the server.
+3. In **Settings → Devices & services → Add integration → Nemesis Player**, select your player. Existing entries reconnect automatically.
+
+The media player uses the paired LAN WebSocket and a local socket shared with Core. Its transport attribute reads **native**. No additional port or Home Assistant token is needed. Optional MQTT discovery still supplies legacy sensors and can control older clients. Keep the existing broker running if automations or dashboard artwork rely on those sensors.
 
 Optional, per player (**Reconfigure**): an **Android TV remote** entity, so the
 media player can turn the TV box on and off, and another **media player** (the
