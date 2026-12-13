@@ -14,6 +14,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
+# The MQTT client keeps a periodic timer running after each test.
+pytestmark = pytest.mark.parametrize("expected_lingering_timers", [True])
+
 DOMAIN = "nemesis_player"
 PLAYER = "nemesis_0123456789abcdef"
 BASE = f"nemesis/player/{PLAYER}"
@@ -60,8 +63,10 @@ async def test_discovered_player_is_offered_and_added(hass: HomeAssistant, mqtt_
 
     state = hass.states.get("media_player.living_room_tv")
     assert state is not None
-    device = dr.async_get(hass).async_get_device(identifiers={("mqtt", PLAYER)})
+    device = _mqtt_device(hass)
     assert er.async_get(hass).async_get("media_player.living_room_tv").device_id == device.id
+    # The media player adds no device of its own.
+    assert dr.async_entries_for_config_entry(dr.async_get(hass), result["result"].entry_id) == []
 
 
 async def test_state_and_commands(hass: HomeAssistant, mqtt_mock) -> None:
@@ -157,10 +162,11 @@ async def test_hand_made_v1_player_keeps_its_entity(hass: HomeAssistant, mqtt_mo
     assert entry.data == {"player_id": PLAYER, "name": "Nemesis Living Room", "remote": "remote.living_room_box"}
     row = er.async_get(hass).async_get("media_player.nemesis_living_room")
     assert row is not None
-    device = dr.async_get(hass).async_get_device(identifiers={("mqtt", PLAYER)})
+    device = _mqtt_device(hass)
     assert row.device_id == device.id
     assert dr.async_get(hass).async_get(old.id) is None
     state = hass.states.get("media_player.nemesis_living_room")
-    assert state.attributes["friendly_name"] == "Nemesis Living Room"
+    # Named after the player's device, like a discovered one; the entity id stays.
+    assert state.attributes["friendly_name"] == "Living Room TV"
     # The remote powers the box.
     assert F.TURN_ON in F(state.attributes["supported_features"])

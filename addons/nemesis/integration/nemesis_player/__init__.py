@@ -20,14 +20,25 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.MEDIA_PLAYER]
 
 
+def mqtt_devices(hass: HomeAssistant) -> dict[str, dr.DeviceEntry]:
+    """The MQTT devices of Nemesis players: player id -> device.
+
+    Since Home Assistant 2026.8 a device belongs to one config entry, so the media player links to the MQTT
+    integration's device (Entity.device_entry) instead of adding its own entry to it.
+    """
+    registry = dr.async_get(hass)
+    found: dict[str, dr.DeviceEntry] = {}
+    for mqtt_entry in hass.config_entries.async_entries("mqtt"):
+        for device in dr.async_entries_for_config_entry(registry, mqtt_entry.entry_id):
+            for domain, identifier in device.identifiers:
+                if domain == "mqtt" and PLAYER_ID.fullmatch(identifier):
+                    found[identifier] = device
+    return found
+
+
 def known_players(hass: HomeAssistant) -> dict[str, str]:
     """Nemesis players Home Assistant knows from MQTT: player id -> device name."""
-    players: dict[str, str] = {}
-    for device in dr.async_get(hass).devices.values():
-        for domain, identifier in device.identifiers:
-            if domain == "mqtt" and PLAYER_ID.fullmatch(identifier):
-                players[identifier] = device.name_by_user or device.name or identifier
-    return players
+    return {key: device.name_by_user or device.name or key for key, device in mqtt_devices(hass).items()}
 
 
 def _player_for_v1(hass: HomeAssistant, data: dict) -> str | None:
@@ -48,13 +59,7 @@ def _player_for_v1(hass: HomeAssistant, data: dict) -> str | None:
             area = device.area_id
     if area is None:
         return None
-    matches = {
-        identifier
-        for device in devices.devices.values()
-        if device.area_id == area
-        for domain, identifier in device.identifiers
-        if domain == "mqtt" and PLAYER_ID.fullmatch(identifier)
-    }
+    matches = {key for key, device in mqtt_devices(hass).items() if device.area_id == area}
     return matches.pop() if len(matches) == 1 else None
 
 
@@ -86,12 +91,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not entry.data.get(CONF_PLAYER):
         raise ConfigEntryError("Choose the Nemesis player: open this entry's menu and pick Reconfigure")
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # Version 1 kept the media player on a device of its own. Once the entity sits on the player's MQTT device,
-    # that empty device goes.
+    # Devices of this entry left without entities (version 1 kept the media player on a device of its own) go,
+    # once the media player sits on the player's MQTT device.
     devices = dr.async_get(hass)
-    old = devices.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
-    if old and not er.async_entries_for_device(er.async_get(hass), old.id, include_disabled_entities=True):
-        devices.async_update_device(old.id, remove_config_entry_id=entry.entry_id)
+    entities = er.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        if not er.async_entries_for_device(entities, device.id, include_disabled_entities=True):
+            devices.async_remove_device(device.id)
     return True
 
 
