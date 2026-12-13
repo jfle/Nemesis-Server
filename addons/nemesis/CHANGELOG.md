@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2
+
+Console > Sensors displays the Home Assistant sensor and binary sensor states for each player, with searchable, copyable entity IDs. Devices without a registered integration show direct readings instead.
+
 ## 1.8.1
 
 Operations groups dormant older pairings under the newest matching player until they send a report. Independently reporting devices stay separate, even when their names match.

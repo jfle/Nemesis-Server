@@ -1,3 +1,4 @@
+import {parseSensors,directSensors} from '../src/homeassistant/sensors.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Operations } from '../src/homeassistant/operations.js';
@@ -6,7 +7,14 @@ import { createTestContext,seedAccount } from './helpers.js';
 test('operations inventories paired devices, protects controls and retains bounded state offline',async t=>{
   const ctx=await createTestContext();
   t.after(()=>ctx.close());
-  const ops=new Operations(ctx.db,true);
+  const player='nemesis_0123456789abcdef';
+  const readings=parseSensors([
+    [player,'binary_sensor.lounge_playing','Playing','off',''],
+    [player,'sensor.lounge_position','Position','0','s'],
+    [player,'switch.unrelated','Other','on',''],
+    ['nemesis_1123456789abcdef','sensor.other','Other','PRIVATE','']
+  ]);
+  const ops=new Operations(ctx.db,true,async()=>readings);
   await ops.init();
   ops.register(ctx.app);
   const a=await seedAccount(ctx.services,ctx.config,{subject:'ha:owner'});
@@ -35,7 +43,22 @@ test('operations inventories paired devices, protects controls and retains bound
   assert.equal((await send('update')).status,409);
   let command='';
   ops.report(session,{name:'TV',playback:'paused',details:{app_version:'6.7.0',poster:'PRIVATE'},
-    operations:{update:'idle',progress:999,sync:'Current'}},line=>{command=line});
+    operations:{update:'idle',progress:999,sync:'Current'}},line=>{command=line},player);
+  const sensorPage=async()=>await (await ctx.app.request('/api/operations?sensors=1',{headers:a.headers})).json() as any;
+  const page=await sensorPage();
+  assert.equal(page.players[0].sensors.length,2);
+  assert.equal(page.players[0].registered,true);
+  assert.equal(page.players[0].sensors[1].value,'0');
+  assert.equal(JSON.stringify(page).includes('PRIVATE'),false);
+  assert.equal(JSON.stringify(page).includes(player),false);
+  const direct=directSensors({playback:'paused',details:{position:0,source:'https://PRIVATE'}});
+  assert.equal(direct.length,24);
+  assert.equal(direct.find(s=>s.name==='Playback position')?.value,'0');
+  assert.equal(direct.find(s=>s.name==='Playback active')?.value,'on');
+  assert.equal(JSON.stringify(direct).includes('PRIVATE'),false);
+  await ctx.db.execute("UPDATE sessions SET platform='web' WHERE id=?",[a.sessionId]);
+  assert.equal((await sensorPage()).players[0].registered,false);
+  await ctx.db.execute("UPDATE sessions SET platform='ingress' WHERE id=?",[a.sessionId]);
   assert.equal((await send('shell')).status,400);
   assert.equal((await send('diagnose')).status,202);
   assert.equal(JSON.parse(command).action,'diagnose');

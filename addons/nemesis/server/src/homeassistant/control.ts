@@ -99,7 +99,7 @@ export function attachControl(http: Server, path: string | undefined, authentica
             if (message.event === 'state') {
               if (typeof message.name === 'string') player.name = message.name.slice(0,120);
               deadline.refresh();
-              operations?.report(player.session, message, line => socket.send(line));
+              operations?.report(player.session, message, line => socket.send(line), id);
               player.state = JSON.stringify(message);
               emit(id,player.state!);
             } else if (message.event === 'browse') emit(id,JSON.stringify(message));

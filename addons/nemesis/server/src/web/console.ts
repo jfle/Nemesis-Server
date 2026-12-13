@@ -381,6 +381,7 @@ const CONSOLE_JS = `
     ['lists', 'Lists', '≡'],
     ['ratings', 'Ratings', '★'],
     ['import', 'Import', '⇪'],
+    ['sensors','Sensors','∿'],
     ['operations','Operations','◎'],
     ['account', 'Account', '◎']
   ];
@@ -2519,7 +2520,7 @@ const CONSOLE_JS = `
 
   // -------------------------------------------------------------------- views
 
-  var VIEWS = { operations:operationsView, player: playerHome, discover: discoverHome,
+  var VIEWS = { operations:operationsView, sensors:sensorsView, player: playerHome, discover: discoverHome,
     library: viewLibrary,
     history: viewHistory,
     lists: viewLists,
@@ -2572,7 +2573,15 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer"><title>Nemesis Console · Web Player</title>
 <link rel="icon" href="data:,">
-<style>${CONSOLE_CSS}.ops-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:18px;margin:18px 0}
+<style>${CONSOLE_CSS}.sensor-tabs {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.sensor-tabs input[type=search] {width:min(360px,100%);max-width:100%}
+.sensor-tabs label {display:flex;align-items:center;gap:6px}
+.sensor-list {margin:16px 0;background:var(--panel);border-radius:14px;overflow:hidden}
+.sensor-row {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:center;padding:14px 18px;gap:14px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.sensor-row code {display:block;font-size:12px;color:var(--muted);margin-top:5px}
+.sensor-row span {font-variant-numeric:tabular-nums}
+@media(max-width:650px){.sensor-row{grid-template-columns:minmax(0,1fr) auto}.sensor-row div{grid-column:1/-1}}
+.ops-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:18px;margin:18px 0}
 .ops-card {padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow-wrap:anywhere}
 .ops-card header {display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:18px;margin-bottom:6px}
 .ops-card header span {font-size:13px;white-space:nowrap}
