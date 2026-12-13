@@ -22,7 +22,8 @@
     "backup": "node --env-file-if-exists=.env --import tsx src/scripts/backup.ts",
     "restore": "node --env-file-if-exists=.env --import tsx src/scripts/backup.ts restore",
     "dev:token": "node --env-file-if-exists=.env --import tsx src/scripts/dev-token.ts",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "validate:addon": "node scripts/validate-addon-config.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
