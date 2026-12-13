@@ -20,11 +20,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from . import mqtt_devices
 from .const import CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, topic
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,8 +41,18 @@ VOLUME_COMMANDS = {"volume_set", "volume_up", "volume_down", "mute"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    """Create the media player."""
-    async_add_entities([NemesisPlayer(entry)])
+    """Create the media player, on the player's MQTT device."""
+    player = entry.data[CONF_PLAYER]
+    device = mqtt_devices(hass).get(player)
+    async_add_entities([NemesisPlayer(entry, device)])
+    if device is None:
+        # MQTT has not created the player's device yet: link up as soon as it does.
+        @callback
+        def created(event: Event) -> None:
+            if event.data.get("action") == "create" and player in mqtt_devices(hass):
+                hass.config_entries.async_schedule_reload(entry.entry_id)
+
+        entry.async_on_unload(hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, created))
 
 
 def _number(value: Any) -> float | None:
@@ -70,18 +81,19 @@ class NemesisPlayer(MediaPlayerEntity):
     _attr_media_image_remotely_accessible = True
     _attr_app_name = "Nemesis Player"
 
-    def __init__(self, entry: ConfigEntry) -> None:
+    def __init__(self, entry: ConfigEntry, device: dr.DeviceEntry | None) -> None:
         self._player: str = entry.data[CONF_PLAYER]
         self._remote: str | None = entry.data.get(CONF_REMOTE)
         self._volume_entity: str | None = entry.data.get(CONF_VOLUME)
         self._attr_unique_id = entry.entry_id
-        if entry.data.get(CONF_NAME):
-            # Players set up before discovery keep the name (and entity id) they had.
-            self._attr_name = entry.data[CONF_NAME]
+        if device is None:
+            # Not linked to the player's MQTT device (yet): name it after the entry.
+            self._attr_name = entry.data.get(CONF_NAME) or entry.title
         else:
             self._attr_has_entity_name = True
             self._attr_name = None
-        self._attr_device_info = DeviceInfo(identifiers={("mqtt", self._player)})
+        # Linked to the MQTT integration's device of this player, next to its sensors.
+        self.device_entry = device
         self._online = False
         self._playback = "stopped"
         self._details: dict[str, Any] = {}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- Home Assistant 2026.8 and later: the media player now joins the player's own MQTT device (next to its sensors) instead of creating a second device with the same name. Leftover empty devices are removed. The media player is named after the device (for example Living Room TV); entity ids stay the same.
+
 ## 1.4.0
 
 - **Nemesis players as media players in Home Assistant.** The add-on installs the Nemesis Player integration (restart Home Assistant once). Every player then shows up under **Discovered**: add it and control it from Home Assistant with play, pause, stop, seek, next episode, volume, mute and play a title, with the title, episode, poster and position on the media player. The media player sits on the player's MQTT device with its sensors.
