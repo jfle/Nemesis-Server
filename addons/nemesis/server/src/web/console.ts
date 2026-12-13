@@ -316,6 +316,7 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
 }
 `;
 
+import { OPERATIONS } from './operations.js';
 import { PLAYER } from './player.js';
 const CONSOLE_JS = `
 
@@ -371,6 +372,7 @@ const CONSOLE_JS = `
   };
 
   ${PLAYER}
+  ${OPERATIONS}
   var NAV = [
     ['player','Web player','▶'],
     ['discover','Discover','◈'],
@@ -379,6 +381,7 @@ const CONSOLE_JS = `
     ['lists', 'Lists', '≡'],
     ['ratings', 'Ratings', '★'],
     ['import', 'Import', '⇪'],
+    ['operations','Operations','◎'],
     ['account', 'Account', '◎']
   ];
 
@@ -1005,7 +1008,8 @@ const CONSOLE_JS = `
     if (state.showHidden) params.push('includeHidden=true');
     if (state.librarySearch.trim()) params.push('search=' + encodeURIComponent(state.librarySearch.trim()));
     if (state.libraryMediaType) params.push('mediaType=' + encodeURIComponent(state.libraryMediaType));
-    if (state.libraryWatchedFilter) params.push('watched=' + encodeURIComponent(state.libraryWatchedFilter));
+    params.push('category=' + (state.libraryWatchedFilter === 'true' ? 'watched' : 'remaining'));
+    if (state.libraryWatchedFilter === 'false') params.push('watched=false');
     if (state.libraryGenre.trim()) params.push('genre=' + encodeURIComponent(state.libraryGenre.trim()));
     if (state.libraryYearMin) params.push('yearMin=' + encodeURIComponent(state.libraryYearMin));
     if (state.libraryYearMax) params.push('yearMax=' + encodeURIComponent(state.libraryYearMax));
@@ -1070,7 +1074,7 @@ const CONSOLE_JS = `
       style: 'width:auto',
       onchange: function (event) { state.libraryWatchedFilter = event.target.value; state.libraryNeedsReload = true; renderView(); }
     },
-      el('option', { value: '', selected: state.libraryWatchedFilter === '' }, 'All watched states'),
+      el('option', { value: '', selected: state.libraryWatchedFilter === '' }, 'Remaining'),
       el('option', { value: 'true', selected: state.libraryWatchedFilter === 'true' }, 'Watched'),
       el('option', { value: 'false', selected: state.libraryWatchedFilter === 'false' }, 'Not watched'));
 
@@ -1198,7 +1202,7 @@ const CONSOLE_JS = `
       : el('div', { class: 'poster-fallback', text: initials(item.title) });
 
     var badges = [];
-    if (item.state.watched) badges.push(el('span', { class: 'badge ok' }, 'Watched'));
+    if (item.state.completed ?? item.state.watched) badges.push(el('span', { class: 'badge ok' }, 'Watched'));
     else if (item.state.progress) badges.push(el('span', { class: 'badge prog' }, Math.round(item.state.progress * 100) + '%'));
     if (item.state.hidden) badges.push(el('span', { class: 'badge' }, 'Hidden'));
 
@@ -1513,13 +1517,13 @@ const CONSOLE_JS = `
     noteInput.value = item.state.note || '';
 
     var watchedButton = el('button', {
-      class: 'btn small ' + (item.state.watched ? 'active' : ''),
+      class: 'btn small ' + ((item.state.completed ?? item.state.watched) ? 'active' : ''),
       type: 'button',
       onclick: async function () {
         try {
           var season = seasonInput.value === '' ? undefined : Number(seasonInput.value);
           var episode = episodeInput.value === '' ? undefined : Number(episodeInput.value);
-          var body = { watched: !item.state.watched };
+          var body = { watched: !(item.state.completed ?? item.state.watched) };
           if (season !== undefined) body.season = season;
           if (episode !== undefined) body.episode = episode;
           await api('/library/items/' + item.id + '/watched', { method: 'POST', body: body });
@@ -1529,7 +1533,7 @@ const CONSOLE_JS = `
           openItem(item.id);
         } catch (error) { toast(error.message, 'error'); }
       }
-    }, item.state.watched ? 'Mark unwatched' : 'Mark watched');
+    }, (item.state.completed ?? item.state.watched) ? 'Mark unwatched' : 'Mark watched');
 
     var hideButton = el('button', {
       class: 'btn small ' + (item.state.hidden ? 'active' : ''),
@@ -2515,7 +2519,7 @@ const CONSOLE_JS = `
 
   // -------------------------------------------------------------------- views
 
-  var VIEWS = { player: playerHome, discover: discoverHome,
+  var VIEWS = { operations:operationsView, player: playerHome, discover: discoverHome,
     library: viewLibrary,
     history: viewHistory,
     lists: viewLists,
@@ -2568,7 +2572,17 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer"><title>Nemesis Console · Web Player</title>
 <link rel="icon" href="data:,">
-<style>${CONSOLE_CSS}</style>
+<style>${CONSOLE_CSS}.ops-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:18px;margin:18px 0}
+.ops-card {padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow-wrap:anywhere}
+.ops-card header {display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:18px;margin-bottom:6px}
+.ops-card header span {font-size:13px;white-space:nowrap}
+.ops-on {color:#58dfb3}
+.ops-card dl {display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:18px 0;border-block:1px solid var(--line)}
+.ops-card dt {font-size:12px;color:var(--muted)}
+.ops-card dd {margin:4px 0 0;font-size:14px}
+.ops-card progress {width:100%;margin-bottom:12px}
+.ops-card .toolbar {gap:6px;flex-wrap:wrap;margin-bottom:10px}
+</style>
 </head>
 <body data-dev-login="${options.devLogin ? '1' : '0'}">
 <div id="app"><div class="login-wrap"><div class="loading">Loading…</div></div></div>

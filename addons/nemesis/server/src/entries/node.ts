@@ -1,3 +1,4 @@
+import { Operations } from '../homeassistant/operations.js';
 import { attachControl } from '../homeassistant/control.js';
 import { registerPlayerSource } from './player-source.js';
 import { registerStreams } from './streams.js';
@@ -58,6 +59,9 @@ async function main(): Promise<void> {
   });
   // Home network listener only: the remote-access app below never gets it.
   registerPlayerSource(app);
+  const operations = new Operations(db, !!process.env.NEMESIS_HA_SOCKET || config.allowInsecureConfig);
+  await operations.init();
+  operations.register(app);
   if (config.consoleEnabled) {
     registerStreams(app);
     for (const [path,file] of [['/hls.min.js','hls.js/dist/hls.min.js'],['/dash.min.js','dashjs/dist/legacy/umd/dash.all.min.js']] as const) {
@@ -118,7 +122,7 @@ async function main(): Promise<void> {
 
   const services = createServices(db, config);
   const controlPath = process.env.NEMESIS_HA_SOCKET;
-  const closeControl = controlPath ? attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token)) : undefined;
+  const closeControl = attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token), operations);
   const backfillImdb = (): void => {
     void services.importer
       .backfillImdbIds(500)

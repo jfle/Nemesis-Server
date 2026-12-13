@@ -16,7 +16,7 @@ test('local HA bridge authenticates the player and routes state, commands and re
   const stop = attachControl(server, endpoint, async token => {
     if (token !== 'paired') throw Error();
     return { sessionId: 'session', expiresAt: new Date(Date.now()+60000).toISOString() } as AuthContext;
-  });
+  }, undefined, 900);
   t.after(() => {stop();server.close()});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -40,7 +40,7 @@ test('local HA bridge authenticates the player and routes state, commands and re
   assert.equal(JSON.parse((await msg)[0].toString()).command,'browse');
   device.send('{"event":"browse","request":"x","items":[]}');
   assert.equal((await read()).request,'x');
-  device.close();
+  // A responsive socket with no fresh application state must expire.
   assert.equal((await read()).event,'offline');
   local.destroy();
 });

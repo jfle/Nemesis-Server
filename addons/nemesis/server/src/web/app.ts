@@ -257,7 +257,7 @@ const APP_JS = String.raw`
     var index={},items=[];
     if(state.libraryId){
       for(var offset=0;offset<5000;offset+=200){
-        var page=await api('/libraries/'+state.libraryId+'/items?limit=200&offset='+offset+'&sort=updated_desc');
+        var page=await api('/libraries/'+state.libraryId+'/items?category=both&limit=200&offset='+offset+'&sort=updated_desc');
         page.items.forEach(function(i){index[i.mediaType+':'+i.tmdbId]=i;items.push(i)});
         if(page.items.length<200)break;
       }
@@ -431,17 +431,19 @@ const APP_JS = String.raw`
     p.append(types,el('div',{class:'toolbar'},filter,sort),grid,status);
     root.replaceChildren(p);
     var idx;
+    state.index=null;
     try{idx=await libraryIndex()}catch(e){status.textContent=e.message;return}
     function draw(){
-      types.replaceChildren.apply(types,[['','All'],['movie','Movies'],['series','Series'],['progress','In progress'],['unwatched','Unwatched']].map(function(c){
+      types.replaceChildren.apply(types,[['','Remaining'],['movie','Movies'],['series','Series'],['progress','In progress'],['unwatched','Unwatched'],['watched','Watched']].map(function(c){
         return el('button',{class:'chip'+(libraryState.type===c[0]?' on':''),type:'button',onclick:function(){libraryState.type=c[0];draw()}},c[1]);
       }));
       var q=libraryState.filter.toLowerCase();
       var items=idx.items.filter(function(i){
         var s=i.state||{};
+        if(!!s.completed !== (libraryState.type==='watched'))return false;
         if(libraryState.type==='movie'||libraryState.type==='series'){if(i.mediaType!==libraryState.type)return false}
-        else if(libraryState.type==='progress'){if(!(s.progress>0&&!s.watched))return false}
-        else if(libraryState.type==='unwatched'){if(s.watched)return false}
+        else if(libraryState.type==='progress'){if(!(s.progress>0||s.watched))return false}
+        else if(libraryState.type==='unwatched'){if(s.watched||s.progress>0)return false}
         return !q||String(i.title).toLowerCase().indexOf(q)>=0||String(i.originalTitle||'').toLowerCase().indexOf(q)>=0;
       });
       var by=libraryState.sort;
@@ -453,7 +455,7 @@ const APP_JS = String.raw`
       });
       grid.replaceChildren.apply(grid,items.slice(0,600).map(function(i){
         var s=i.state||{};
-        return tile(i,{progress:!s.watched&&s.progress?s.progress:null,badge:s.watched?'✓':null});
+        return tile(i,{progress:!s.completed&&s.progress?s.progress:null,badge:s.completed?'✓':null});
       }));
       status.textContent=items.length?items.length+' titles':(idx.items.length?'No titles match.':'Your library is empty. Add titles from Discover or Search.');
     }
@@ -461,6 +463,20 @@ const APP_JS = String.raw`
     filter.oninput=function(){clearTimeout(t);t=setTimeout(function(){libraryState.filter=filter.value.trim();draw()},200)};
     sort.onchange=function(){libraryState.sort=sort.value;draw()};
     draw();
+    // Refresh when another player finishes an episode or background metadata arrives.
+    async function refreshLibrary(){
+      if(!grid.isConnected)return;
+      if(!document.hidden)try{
+        state.index=null;
+        var fresh=await libraryIndex();
+        if(grid.isConnected && JSON.stringify(fresh.items)!==JSON.stringify(idx.items)){
+          idx=fresh;
+          draw();
+        }
+      }catch(e){ /* Keep the last usable library during an outage. */ }
+      if(grid.isConnected)setTimeout(refreshLibrary,60000);
+    }
+    setTimeout(refreshLibrary,30000);
   }
 
   function play(entry,season,episode){
@@ -585,6 +601,7 @@ const APP_JS = String.raw`
     var rail=el('nav',{class:'rail','aria-label':'Main'},el('div',{class:'logo',text:'N'}),
       NAV.map(function(n){return el('a',{href:'#/'+n[0],'data-view':n[0],html:'<svg viewBox="0 0 24 24">'+n[2]+'</svg><span>'+n[1]+'</span>'})}),
       el('div',{class:'spacer'}),
+      el('a',{href:PREFIX+'/console#operations',title:'Player operations',html:'<svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Operations</span>'}),
       el('a',{href:PREFIX+'/console',title:'Server console: profiles, history, lists, imports',html:'<svg viewBox="0 0 24 24">${ICONS.console}</svg><span>Console</span>'}));
     app.replaceChildren(rail,el('main',{id:'view'}));
   }

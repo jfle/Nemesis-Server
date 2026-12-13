@@ -1,3 +1,4 @@
+import type { Operations } from './operations.js';
 import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import type { Server } from 'node:http';
@@ -8,9 +9,9 @@ type Player = { socket: WebSocket; session: string; name: string; state?: string
 type Authenticate = (token: string) => Promise<AuthContext>;
 const address = /^\/api\/player\/control\/(nemesis_[0-9a-f]{16})$/;
 
-// The app and Core share a private filesystem. Only the local socket can issue commands.
+// The app and Core share a private filesystem. The owner console can request maintenance only.
 // Paired Android clients on the home listener can only publish their own state and replies.
-export function attachControl(http: Server, path: string, authenticate: Authenticate) {
+export function attachControl(http: Server, path: string | undefined, authenticate: Authenticate, operations?: Operations, stateTimeout = 50000) {
   const players = new Map<string, Player>();
   const listeners = new Map<Socket, string>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024, perMessageDeflate: false });
@@ -57,8 +58,8 @@ export function attachControl(http: Server, path: string, authenticate: Authenti
     });
   });
   local.on('error', error => console.error('Local player bridge:', error.message));
-  if (process.platform !== 'win32' && lstatSync(path,{throwIfNoEntry:false})?.isSocket()) unlinkSync(path);
-  local.listen(path, () => { if (process.platform !== 'win32') chmodSync(path, 0o600); });
+  if (path && process.platform !== 'win32' && lstatSync(path,{throwIfNoEntry:false})?.isSocket()) unlinkSync(path);
+  if (path) local.listen(path, () => { if (process.platform !== 'win32') chmodSync(path, 0o600); });
   http.on('upgrade', async (req, stream, head) => {
     const id = address.exec(req.url || '')?.[1];
     const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1];
@@ -72,6 +73,7 @@ export function attachControl(http: Server, path: string, authenticate: Authenti
         old?.socket.terminate();
         const player: Player = {socket, session:auth.sessionId, name:id};
         players.set(id,player);
+        let deadline = setTimeout(() => socket.terminate(), stateTimeout);
         let alive = true;
         socket.on('pong', () => {alive = true});
         const heartbeat = setInterval(() => {
@@ -83,8 +85,10 @@ export function attachControl(http: Server, path: string, authenticate: Authenti
         socket.on('error', () => socket.terminate());
         socket.on('close', () => {
           clearInterval(heartbeat);
+          clearTimeout(deadline);
           if (players.get(id) === player) {
             players.delete(id);
+            operations?.offline(player.session);
             emit(id,offline);
           }
         });
@@ -94,6 +98,8 @@ export function attachControl(http: Server, path: string, authenticate: Authenti
             const message = JSON.parse(data.toString());
             if (message.event === 'state') {
               if (typeof message.name === 'string') player.name = message.name.slice(0,120);
+              deadline.refresh();
+              operations?.report(player.session, message, line => socket.send(line));
               player.state = JSON.stringify(message);
               emit(id,player.state!);
             } else if (message.event === 'browse') emit(id,JSON.stringify(message));
@@ -105,7 +111,7 @@ export function attachControl(http: Server, path: string, authenticate: Authenti
   return () => {
     for (const peer of listeners.keys()) peer.destroy();
     for (const player of players.values()) player.socket.terminate();
-    local.close();
+    if (path) local.close();
     ws.close();
   };
 }

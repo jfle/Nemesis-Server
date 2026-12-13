@@ -1,3 +1,4 @@
+import { completion } from './completion.js';
 import type { App } from '../http/context.js';
 import { authOf, servicesOf } from '../http/context.js';
 import { booleanQuery, optionalQuery, readJsonBody } from '../http/body.js';
@@ -58,6 +59,9 @@ export function registerLibraryRoutes(app: App): void {
     const services = servicesOf(c);
     const yearMinRaw = optionalQuery(c, 'yearMin');
     const yearMaxRaw = optionalQuery(c, 'yearMax');
+    const category = optionalQuery(c,'category');
+    const included = category && ['remaining','watched','both'].includes(category)
+      ? await completion(services,authOf(c).profileId,c.req.param('libraryId')) : undefined;
     const page = await services.library.listItems(authOf(c).profileId, c.req.param('libraryId'), {
       limit: queryInt(optionalQuery(c, 'limit'), 50, { min: 1, max: 200 }),
       offset: queryInt(optionalQuery(c, 'offset'), 0, { min: 0 }),
@@ -66,11 +70,15 @@ export function registerLibraryRoutes(app: App): void {
       search: optionalQuery(c, 'search') || undefined,
       mediaType: optionalEnum({ mediaType: optionalQuery(c, 'mediaType') }, 'mediaType', MEDIA_TYPES),
       watched: booleanQuery(c, 'watched'),
+      ...(included && category !== 'both' ? {completedSeries:[...included],completed:category==='watched'} : {}),
       genre: optionalQuery(c, 'genre') || undefined,
       yearMin: yearMinRaw === undefined ? undefined : queryInt(yearMinRaw, 0, { min: 1800, max: 3000 }),
       yearMax: yearMaxRaw === undefined ? undefined : queryInt(yearMaxRaw, 0, { min: 1800, max: 3000 }),
       sort: optionalEnum({ sort: optionalQuery(c, 'sort') }, 'sort', LIBRARY_ITEM_SORTS),
     });
+    if (included) for (const item of page.items) {
+      item.state.completed = item.mediaType === 'series' ? included.has(item.tmdbId) : item.state.watched;
+    }
     return c.json(page);
   });
 

@@ -146,6 +146,7 @@ export interface LibraryItem {
 }
 
 export interface LibraryItemState {
+  completed?: boolean;
   /** Derived from viewing_events (latest event per target). */
   watched: boolean;
   /** Progress of the latest event: 0…1, or null when no duration is known. */

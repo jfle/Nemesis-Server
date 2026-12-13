@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Operations } from '../src/homeassistant/operations.js';
+import { createTestContext,seedAccount } from './helpers.js';
+
+test('operations inventories paired devices, protects controls and retains bounded state offline',async t=>{
+  const ctx=await createTestContext();
+  t.after(()=>ctx.close());
+  const ops=new Operations(ctx.db,true);
+  await ops.init();
+  ops.register(ctx.app);
+  const a=await seedAccount(ctx.services,ctx.config,{subject:'ha:owner'});
+  const b=await seedAccount(ctx.services,ctx.config,{subject:'other'});
+  const device=await ctx.services.auth.loginAsDev({sub:a.subject,platform:'androidtv',profileId:a.profileId});
+  const session=(await ctx.services.auth.authenticate(device.accessToken)).sessionId;
+  const get=async(headers=a.headers)=>(await ctx.app.request('/api/operations',{headers})).json() as Promise<any>;
+  assert.equal((await get(b.headers)).players.length,0);
+  const first=(await get()).players[0];
+  assert.equal(first.online,false);
+  assert.notEqual(first.id,session);
+  const send=(action:string)=>ctx.app.request('/api/operations/'+first.id+'/'+action,{headers:a.headers,method:'POST'});
+  assert.equal((await send('update')).status,403);
+  await ctx.db.execute("UPDATE sessions SET platform='ingress' WHERE id=?",[a.sessionId]);
+  assert.equal((await send('update')).status,409);
+  let command='';
+  ops.report(session,{name:'TV',playback:'paused',details:{app_version:'6.7.0',poster:'PRIVATE'},
+    operations:{update:'idle',progress:999,sync:'Current'}},line=>{command=line});
+  assert.equal((await send('shell')).status,400);
+  assert.equal((await send('diagnose')).status,202);
+  assert.equal(JSON.parse(command).action,'diagnose');
+  assert.equal((await send('update')).status,429);
+  const live=(await get()).players[0];
+  assert.equal(live.online,true);
+  assert.equal(live.progress,100);
+  assert.equal(JSON.stringify(live).includes('PRIVATE'),false);
+  ops.offline(session);
+  const offline=(await get()).players[0];
+  assert.equal(offline.online,false);
+  assert.equal(offline.version,'6.7.0');
+  await ctx.db.execute("UPDATE sessions SET revoked_at='now' WHERE id=?",[session]);
+  assert.equal((await get()).players.length,0);
+});

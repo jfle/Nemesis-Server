@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+Library now separates Remaining from Watched and checks for gaps across regular seasons.
+
+Open Console > Operations for live and last-known player status. Profile owners can request diagnostics, library sync and signed updates through Home Assistant with Android 6.7 or newer. The bridge drops stale state after 50 seconds even when transport pings succeed.
+
 ## 1.7.1
 
 **The app installs and updates again.** `config.yaml` carried an empty `services` key and a UTF-8 byte-order mark, and the same mark sat in front of `FROM` in the Dockerfile. Supervisor rejected the manifest, so the app dropped out of the app store with "has been removed from the repository it was installed from" — it kept running, but stopped getting updates. Both are gone, the 8788/tcp port is now described, and CI validates the manifest on every change.

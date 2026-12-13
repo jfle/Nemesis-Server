@@ -92,6 +92,8 @@ export interface ListItemsOptions {
   mediaType?: MediaType;
   /** Filter by latest-per-target watched state (any watched episode counts for series). */
   watched?: boolean;
+  completedSeries?: string[];
+  completed?: boolean;
   /** Case-insensitive substring match on the genres JSON. */
   genre?: string;
   yearMin?: number;
@@ -230,6 +232,14 @@ export class LibraryService {
     if (options.yearMax !== undefined) {
       filters.push('i.year <= ?');
       filterParams.push(options.yearMax);
+    }
+    if (options.completedSeries) {
+      const completed = `((i.media_type='series' AND i.tmdb_id IN (SELECT value FROM json_each(?)))
+        OR (i.media_type='movie' AND EXISTS (SELECT 1 FROM latest_viewing_events e
+          WHERE e.profile_id=? AND e.media_type='movie' AND e.tmdb_id=i.tmdb_id
+          AND e.season IS NULL AND e.episode IS NULL AND e.event_type IN ('watched','finish'))))`;
+      filters.push(options.completed ? completed : 'NOT ' + completed);
+      filterParams.push(JSON.stringify(options.completedSeries),profileId);
     }
     if (options.watched !== undefined) {
       const exists = `EXISTS (SELECT 1 FROM latest_viewing_events e
