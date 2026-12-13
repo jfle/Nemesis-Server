@@ -109,7 +109,25 @@ export function register(client) {
   });
 }
 
-export async function startDiscovery() {
+/**
+ * The broker address and login paired players get from GET
+ * /api/home-assistant/mqtt (home network listener only). Supervisor names the
+ * broker by its internal host (core-mosquitto); players reach it on the home
+ * network address of the Home Assistant host instead.
+ */
+export function shareBroker(data, lanIp, env = process.env) {
+  const internal = !/^\d+\.\d+\.\d+\.\d+$/.test(String(data?.host ?? '')) || String(data.host).startsWith('172.30.');
+  const host = internal ? lanIp : data.host;
+  if (!host || !data?.port) {
+    delete env.NEMESIS_MQTT_BROKER;
+    return;
+  }
+  env.NEMESIS_MQTT_BROKER = (data.ssl ? 'ssl' : 'tcp') + '://' + host + ':' + Number(data.port);
+  env.NEMESIS_MQTT_USERNAME = data.username ?? '';
+  env.NEMESIS_MQTT_PASSWORD = data.password ?? '';
+}
+
+export async function startDiscovery({ lanIp = null } = {}) {
   let retry;
   function later() {
     clearTimeout(retry);
@@ -126,6 +144,7 @@ export async function startDiscovery() {
       if (!response.ok) throw Error();
       const {data}=await response.json();
       if (!data?.host || !data.port) throw Error();
+      shareBroker(data, lanIp);
       const {connect}=await import('mqtt');
       const client=connect({
         protocol:data.ssl?'mqtts':'mqtt',host:data.host,port:Number(data.port),

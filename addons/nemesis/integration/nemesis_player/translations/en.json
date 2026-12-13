@@ -1,0 +1,34 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "confirm": {
+        "title": "Nemesis Player",
+        "description": "Add {name} as a media player? You can then play, pause, seek, change the volume and start a title from Home Assistant."
+      },
+      "user": {
+        "title": "Add a Nemesis player",
+        "description": "Players appear here once they report to Home Assistant's MQTT broker (pair them with the Nemesis Server add-on, or set the broker in the player's Settings > Integrations).",
+        "data": { "player_id": "Player" }
+      },
+      "reconfigure": {
+        "title": "Nemesis player",
+        "description": "Optional: an Android TV remote entity to turn the TV box on and off, and a media player (TV or receiver) to use for volume instead of the player's own.",
+        "data": {
+          "player_id": "Player",
+          "remote": "Android TV remote (power)",
+          "volume": "Volume from another media player"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This player is already added.",
+      "no_players": "No Nemesis player has reported to Home Assistant yet. Pair it with the Nemesis Server add-on, or set the MQTT broker in the player's Settings > Integrations.",
+      "not_nemesis": "This is not a Nemesis player.",
+      "reconfigure_successful": "Saved."
+    },
+    "error": {
+      "recursive_volume": "Pick a different media player for volume, not a Nemesis player."
+    }
+  }
+}

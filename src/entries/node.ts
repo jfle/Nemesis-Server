@@ -7,6 +7,7 @@ import type { Server as HttpsServer } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../app.js';
+import { registerHomeAssistantRoutes } from '../homeassistant/routes.js';
 import { userFromIngressHeaders } from '../http/ingress.js';
 import { describeConfig, loadConfig, publicListenerConfig } from '../config.js';
 import { loadTlsMaterial } from './tls.js';
@@ -54,6 +55,8 @@ async function main(): Promise<void> {
         getConnInfo(c).remote.address,
       ),
   });
+  // Home network listener only: the remote-access app below never gets it.
+  registerHomeAssistantRoutes(app);
   if (config.consoleEnabled) {
     registerStreams(app);
     for (const [path,file] of [['/hls.min.js','hls.js/dist/hls.min.js'],['/dash.min.js','dashjs/dist/legacy/umd/dash.all.min.js']] as const) {

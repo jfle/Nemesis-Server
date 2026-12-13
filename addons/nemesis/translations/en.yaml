@@ -23,6 +23,9 @@ configuration:
   console_enabled:
     name: Enable browser player and console
     description: Serve the Nemesis browser player at the root URL (the Home Assistant panel) and the admin console at /console. Disable to expose only the API.
+  home_assistant_integration:
+    name: Install the Nemesis integration
+    description: Keep the Nemesis Player integration in custom_components up to date, so your players appear in Home Assistant under Discovered as media players with play, pause, seek and volume. Restart Home Assistant after the first install or an update.
   public_host:
     name: Remote access host
     description: Your DynDNS name (e.g. myhome.duckdns.org) or static public IP address. Leave empty to keep Nemesis on the home network only. When set, the add-on serves HTTPS on container port 8788 for your router to forward, and paired players are given this address.
