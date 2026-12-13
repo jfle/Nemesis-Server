@@ -7,7 +7,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-const SOURCE = new URL('./integration/nemesis_player/', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const SOURCE = fileURLToPath(new URL('./integration/nemesis_player/', import.meta.url));
 
 /** A digest of every file in a directory tree (names and contents), or null when it is missing. */
 export function digest(dir) {

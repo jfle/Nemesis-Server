@@ -118,7 +118,7 @@ export function buildApp(options: BuildAppOptions): App {
   // /search and /library (dashboard buttons). The admin console moved to /console.
   const consolePage = (c: Context) => options.config.consoleEnabled ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig })) : c.notFound();
   app.get('/console', consolePage);
-  app.get('/web-player', consolePage);
+  app.get('/web-player', (c) => options.config.consoleEnabled ? c.html(renderApp()) : c.notFound());
   for (const route of PLAYER_ROUTES) {
     app.get('/' + route, (c) => options.config.consoleEnabled ? c.html(renderApp()) : c.notFound());
   }

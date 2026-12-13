@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+Set AIOStreams once in the Home Assistant app settings for web playback and paired Android players. Open /web-player for Library, Discover and local media. Restart Home Assistant Core after updating the integration to browse titles and episodes on Nemesis Player 6.4 devices.
+
 ## 1.4.1
 
 - Home Assistant 2026.8 and later: the media player now joins the player's own MQTT device (next to its sensors) instead of creating a second device with the same name. Leftover empty devices are removed. The media player is named after the device (for example Living Room TV); entity ids stay the same.

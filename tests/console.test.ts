@@ -171,3 +171,16 @@ test('the console renders no Google sign-in wiring', async () => {
     await ctx.close();
   }
 });
+
+test('web-player opens the player with media controls and populated genre options', async () => {
+  const ctx = await createTestContext();
+  try {
+    const html = await (await ctx.app.request('/web-player')).text();
+    assert.match(html, /<title>Nemesis Player<\/title>/);
+    assert.match(html, /button\('Open media'/);
+    assert.match(html, /var GENRES=\{"movie":\[/);
+    assert.match(html, /last==='web-player'/);
+    const script = html.split('<script>').pop()!.split('</script>')[0]!;
+    assert.doesNotThrow(() => new Function(script));
+  } finally { ctx.close(); }
+});

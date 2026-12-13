@@ -7,6 +7,7 @@
  * web player (PLAYER), which streams through /api/web/play and the server's
  * HLS conversion. Admin tools stay in the console at ./console.
  */
+import { genres } from '../metadata/catalogs.js';
 import { PLAYER } from './player.js';
 
 /** Routes that open the player on a given page (also used by HA dashboard buttons). */
@@ -137,7 +138,8 @@ const APP_JS = String.raw`
   var PREFIX=(function(){
     var parts=(location.pathname||'/').split('/');
     var last=parts[parts.length-1];
-    if(ROUTES.indexOf(last)>=0){START=last;parts.pop()}
+    if(last==='web-player'){START='home';parts.pop()}
+    else if(ROUTES.indexOf(last)>=0){START=last;parts.pop()}
     else if(last==='')parts.pop();
     // Inside the Home Assistant panel the page runs in a same-origin iframe whose
     // address never changes; a dashboard button that opens
@@ -301,15 +303,20 @@ const APP_JS = String.raw`
       busy=true;status.textContent='Loading…';
       try{
         var r=await loadPage(page+1);
+        if(!sentinel.isConnected)return;
         page++;pages=r.pages||page;
         r.nodes.forEach(function(n){grid.append(n)});
         done=page>=pages||!r.nodes.length;
         status.textContent=grid.children.length?'':'Nothing here yet.';
-      }catch(e){status.textContent=e.message;done=true}
+      }catch(e){if(!sentinel.isConnected)return;status.textContent=e.message;done=true}
       busy=false;
       if(!done&&sentinel.getBoundingClientRect().top<window.innerHeight+600)more();
     }
-    new IntersectionObserver(function(entries){if(entries[0].isIntersecting)more()},{rootMargin:'600px'}).observe(sentinel);
+    var observer=new IntersectionObserver(function(entries){
+      if(!sentinel.isConnected||done)observer.disconnect();
+      else if(entries[0].isIntersecting)more();
+    },{rootMargin:'600px'});
+    observer.observe(sentinel);
     more();
     return sentinel;
   }
@@ -321,6 +328,10 @@ const APP_JS = String.raw`
     var p=page(null);
     p.append(el('div',{id:'pairing-banner'}));
     p.append(el('h1',{text:state.me&&state.me.profile?'Welcome back, '+state.me.profile.name:'Nemesis Player'}));
+    p.append(el('div',{class:'toolbar'},
+      button('Browse library',function(){navigate('library')}),
+      button('Discover',function(){navigate('discover')}),
+      button('Open media',function(){playMedia(null)})));
     p.append(row('Continue watching',async function(){
       var r=await api('/history/continue-watching?limit=16');
       var nodes=await Promise.all(r.items.map(async function(h){
@@ -351,7 +362,7 @@ const APP_JS = String.raw`
   }
 
   var discoverState={type:'movie',catalog:'popular',genre:''};
-  var GENRES=null;
+  var GENRES=${JSON.stringify(genres)};
   async function viewDiscover(root){
     var p=page('Discover');
     var types=el('div',{class:'chips'}),cats=el('div',{class:'chips'});
@@ -586,9 +597,13 @@ const APP_JS = String.raw`
     document.querySelectorAll('.rail a[data-view]').forEach(function(a){a.classList.toggle('active',a.dataset.view===name)});
     window.scrollTo(0,0);
     if(name==='title'&&(parts[1]==='movie'||parts[1]==='series')&&parts[2])return viewTitle(view,parts[1],decodeURIComponent(parts[2]));
-    (VIEWS[name]||viewHome)(view);
+    var content=el('div');
+    view.replaceChildren(content);
+    Promise.resolve((VIEWS[name]||viewHome)(content)).catch(function(e){
+      content.replaceChildren(el('div',{class:'status',text:e.message||'Unable to load this page.'}));
+    });
   }
-  window.addEventListener('hashchange',function(){modalRoot.replaceChildren();render()});
+  window.addEventListener('hashchange',function(){state.dirty=false;closeModal();render()});
 
   function renderLogin(){
     app.replaceChildren(el('div',{class:'login'},el('div',{class:'card'},
@@ -603,7 +618,7 @@ const APP_JS = String.raw`
     render();
   }
   async function boot(){
-    if(!state.token&&!(await ingress())){renderLogin();return}
+    if(!state.token&&!(PREFIX||window.parent!==window ? await ingress() : false)){renderLogin();return}
     try{await start()}
     catch(e){
       saveTokens('','');

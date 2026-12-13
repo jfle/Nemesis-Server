@@ -135,7 +135,12 @@ export function streamSource():string[]{
   if(raw.startsWith('stremio://'))raw='https://'+raw.slice('stremio://'.length);
   try{
     const u=new URL(raw);
-    if(u.protocol!=='https:')return [];
+    if(u.protocol!=='https:' || u.username || u.password)return [];
+    if (/^\/stremio\/[^/]+\/[^/]+\/configure\/?$/.test(u.pathname)) {
+      u.pathname=u.pathname.replace(/\/configure\/?$/, '/manifest.json');
+      u.search=''; u.hash='';
+    }
+    if(u.search || u.hash)return [];
     if(!u.pathname.endsWith('/manifest.json'))u.pathname=u.pathname.replace(/\/+$/,'')+'/manifest.json';
     return [u.href];
   }catch{return []}

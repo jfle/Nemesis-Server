@@ -373,7 +373,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(!video.paused&&Date.now()-last>15000&&started){last=Date.now();report('progress')}
   };
   function keys(e){
-    if(/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
+    if(e.defaultPrevented||/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
     if(e.key.toLowerCase()==='s')skip();
     else if(e.key===' ')video.paused?video.play():video.pause();
     else if(e.key==='ArrowRight'||e.key==='ArrowLeft')video.currentTime+=e.key==='ArrowRight'?10:-10;
@@ -437,6 +437,8 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const closeStream=()=>{if(ticket)fetch(apiUrl('/web/close/'+ticket),{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+state.token}}).catch(()=>{})};
   window.addEventListener('pagehide',closeStream);
   document.addEventListener('keydown',keys);
+  video.tabIndex=0;
+  video.focus({preventScroll:true});
   const observer=new MutationObserver(()=>{
     if(card.isConnected)return;
     observer.disconnect();window.removeEventListener('pagehide',closeStream);document.removeEventListener('keydown',keys);release();stop();if(trackURL)URL.revokeObjectURL(trackURL);
