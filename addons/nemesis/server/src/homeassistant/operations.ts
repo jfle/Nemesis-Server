@@ -6,7 +6,7 @@ import { requireAuth } from '../http/middleware.js';
 
 type Live = { send: (line: string) => void; seen: number; data: ReturnType<typeof snapshot>;
   saved: number; request?: { id: string; action: string; at: number } };
-type Device = { id: string; device_name: string; last_seen_at: string; seen: number; data: string };
+type Device = { id: string; platform: string; created_at: string; device_name: string; last_seen_at: string; seen: number; data: string };
 const key = (id: string) => createHash('sha256').update(id).digest('hex').slice(0,24);
 const label = (v: unknown) => typeof v === 'string' ? v.slice(0,120) : '';
 const count = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0 ? Number(v) : 0;
@@ -49,7 +49,7 @@ export class Operations {
   offline(session: string) { this.live.delete(session); }
 
   private async devices(auth: AuthContext) {
-    return this.db.query<Device>(`SELECT s.id,s.device_name,s.last_seen_at,o.seen,o.data FROM sessions s
+    return this.db.query<Device>(`SELECT s.id,s.platform,s.created_at,s.device_name,s.last_seen_at,o.seen,o.data FROM sessions s
       LEFT JOIN operations_state o ON s.id=o.session
       WHERE s.profile_id=? AND s.revoked_at IS NULL AND s.expires_at>?
       AND (s.platform IN ('android','androidtv') OR o.session IS NOT NULL)
@@ -63,13 +63,30 @@ export class Operations {
       const auth = c.get('auth');
       if (auth.role !== 'owner') return c.json({error:{message:'Profile owner required.'}},403);
       c.header('Cache-Control','private, no-store');
-      const players = (await this.devices(auth)).map(row => {
+      // Collapse only dormant, never-reported pairings superseded by a later pairing.
+      // Independently reporting devices with identical display names remain distinct.
+      const rows = await this.devices(auth);
+      const newest = new Map<string,Device>();
+      const group = (row:Device)=>JSON.stringify([row.platform,row.device_name]);
+      for (const row of rows) {
+        const previous = newest.get(group(row));
+        if (!previous || previous.created_at < row.created_at) newest.set(group(row),row);
+      }
+      const earlier = new Map<string,number>();
+      const visible = rows.filter(row=>{
+        const current = newest.get(group(row))!;
+        if (!row.device_name || row === current || row.data || this.live.has(row.id) ||
+            row.last_seen_at >= current.created_at) return true;
+        earlier.set(current.id,(earlier.get(current.id) ?? 0)+1);
+        return false;
+      });
+      const players = visible.map(row => {
         const live = this.live.get(row.id);
         const data = live?.data ?? (row.data ? JSON.parse(row.data) : {});
         const req = live?.request;
         const receipt = !req ? '' : req.action + (data.ack === req.id ? ' received' :
           Date.now()-req.at > 20000 ? ' timed out' : ' sent');
-        return {...data,id:key(row.id),name:data.name || row.device_name || 'Android player',
+        return {...data,earlier:earlier.get(row.id) ?? 0,id:key(row.id),name:data.name || row.device_name || 'Android player',
           online:!!live, seen:live?.seen ?? row.seen ?? Date.parse(row.last_seen_at), receipt};
       });
       return c.json({players,control:await canControl(auth)});

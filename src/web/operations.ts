@@ -29,7 +29,7 @@ export const OPERATIONS = String.raw`
       if(p.update==='installing')update='Confirm on TV';
       return el('article',{class:'ops-card'},
         el('header',{},el('strong',{text:p.name}),el('span',{class:p.online?'ops-on':'muted',text:p.online?'● Online':'○ Offline'})),
-        el('div',{class:'muted',text:'Last seen · '+date(p.seen)}),
+        el('div',{class:'muted',text:'Last seen · '+date(p.seen)+(p.earlier?' / '+p.earlier+' earlier pairing'+(p.earlier===1?'':'s'):'')}),
         el('dl',{},field('Installed',p.version),field('Latest release',p.latest),
           field(p.online?'Playback':'Last playback',[p.playback,p.title&&p.title!=='Idle'?p.title:''].filter(Boolean).join(' · ')),
           field('Subtitles',p.subtitles||(p.playback==='stopped'?'Idle':'')),
