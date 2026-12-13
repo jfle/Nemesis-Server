@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.1
+
+**The app installs and updates again.** `config.yaml` carried an empty `services` key and a UTF-8 byte-order mark, and the same mark sat in front of `FROM` in the Dockerfile. Supervisor rejected the manifest, so the app dropped out of the app store with "has been removed from the repository it was installed from" — it kept running, but stopped getting updates. Both are gone, the 8788/tcp port is now described, and CI validates the manifest on every change.
+
+No settings, data or entity IDs change. If your app is already installed, reload the app store and the warning disappears.
+
+## 1.7.0
+
+Home Assistant no longer needs an MQTT broker. The Nemesis Player integration 3.0 creates the media player, sensors and poster from the paired server connection and keeps the existing entity IDs, so cinema automations keep working.
+
+Subtitle translation is configured once on the server (`deepseek_api_key`, or Save on server in the web player). The browser player translates through the server, and Nemesis Player 6.6 reads the same providers.
+
 ## 1.6.1
 
 **One DeepSeek key for every screen.** Set `deepseek_api_key` under the app's configuration once. The browser player translates through the server, and paired Nemesis players fetch the key once, so no device needs its own. The key never reaches the browser page.
