@@ -166,6 +166,7 @@ try {
   // Env mapping from add-on options (only when not already set in the
   // environment, so Docker/compose env always wins).
   setFromOption('TMDB_READ_TOKEN', options.tmdb_read_token);
+  setFromOption('AIOSTREAMS_URL', options.aiostreams_url);
   setFromOption('PUBLIC_BASE_URL', options.public_base_url);
 
   // Ask Supervisor about this add-on and the host, so a fresh install needs

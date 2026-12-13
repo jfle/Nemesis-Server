@@ -150,9 +150,14 @@ try {
   console.log(`e2e: starting ${serverEntry} on ${baseUrl}`);
   await waitForHealth();
 
-  const consolePage = await fetch(`${baseUrl}/`);
+  const playerPage = await fetch(`${baseUrl}/`);
+  const playerHtml = await playerPage.text();
+  check('GET / serves the browser player', playerPage.status === 200 && playerHtml.includes('<title>Nemesis Player</title>'), `status ${playerPage.status}`);
+  check('the browser player is self-contained', playerHtml.includes('<script>') && !playerHtml.includes('src="/'));
+
+  const consolePage = await fetch(`${baseUrl}/console`);
   const html = await consolePage.text();
-  check('GET / serves the console', consolePage.status === 200 && (consolePage.headers.get('content-type') ?? '').includes('text/html'), `status ${consolePage.status}`);
+  check('GET /console serves the console', consolePage.status === 200 && (consolePage.headers.get('content-type') ?? '').includes('text/html'), `status ${consolePage.status}`);
   check('the console enables the development login', html.includes('data-dev-login="1"'));
   check('the console is self-contained', html.includes('Nemesis Console') && html.includes('<script>') && !html.includes('src="/'));
 

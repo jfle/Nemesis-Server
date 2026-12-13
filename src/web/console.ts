@@ -388,6 +388,7 @@ const CONSOLE_JS = `
   var API_PREFIX = (function () {
     var path = location.pathname || '/';
     if(path.endsWith('/web-player')) path=path.slice(0,-11);
+    else if (path.slice(-8) === '/console') path = path.slice(0, -8);
     else if (path.slice(-7) === '/device') path = path.slice(0, -7);
     else if (path.slice(-1) === '/') path = path.slice(0, -1);
     return path;
@@ -809,6 +810,7 @@ const CONSOLE_JS = `
       el('aside', { class: 'sidebar' },
         el('div', { class: 'brand' }, el('div', { class: 'mark', text: 'N' }), el('div', null, el('strong', { text: 'Nemesis' }), el('small', { text: 'local console' }))),
         nav,
+        el('a', { class: 'btn small', href: API_PREFIX + '/', style: 'margin:12px 0;text-align:center;text-decoration:none' }, '▶ Open Nemesis Player'),
         el('div', { class: 'sidebar-foot' },
           el('div', { class: 'who' }, who, el('small', { text: state.me && state.me.email ? state.me.email : '' })),
           el('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:8px;width:100%', onclick: function () { signOut(false); } }, 'Sign out'))),

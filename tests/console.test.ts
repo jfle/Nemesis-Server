@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestContext, jsonRequest } from './helpers.js';
 
-test('the console is served at / when enabled', async () => {
+test('the console is served at /console when enabled', async () => {
   const ctx = await createTestContext();
   try {
-    const response = await ctx.app.request('/');
+    const response = await ctx.app.request('/console');
     const body = await response.text();
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/html/);
@@ -31,10 +31,38 @@ test('the console can be disabled for API-only deployments', async () => {
   }
 });
 
+test('the browser player is served at / and on its page routes', async () => {
+  const ctx = await createTestContext();
+  try {
+    for (const path of ['/', '/home', '/discover', '/search', '/library']) {
+      const response = await ctx.app.request(path);
+      const body = await response.text();
+      assert.equal(response.status, 200, path);
+      assert.match(body, /<title>Nemesis Player<\/title>/);
+      assert.ok(!body.includes(ctx.config.tokenSecret));
+      const match = body.match(/<script>([\s\S]*)<\/script>/);
+      assert.ok(match, 'the page must contain one inline script');
+      assert.doesNotThrow(() => new Function(match![1]));
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the browser player is off with the console for API-only deployments', async () => {
+  const ctx = await createTestContext({ config: { consoleEnabled: false } });
+  try {
+    assert.equal((await ctx.app.request('/discover')).status, 404);
+    assert.equal((await ctx.app.request('/console')).status, 404);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('the console client script parses', async () => {
   const ctx = await createTestContext();
   try {
-    const html = await (await ctx.app.request('/')).text();
+    const html = await (await ctx.app.request('/console')).text();
     const match = html.match(/<script>([\s\S]*)<\/script>/);
     assert.ok(match, 'the page must contain one inline script');
     // `new Function` compiles without executing, so a syntax error fails the test
@@ -111,7 +139,7 @@ test('dev login is hidden unless insecure configuration is allowed', async () =>
     assert.equal(response.body.error.code, 'not_found');
 
     // The console still loads, but without the development form.
-    const page = await ctx.app.request('/');
+    const page = await ctx.app.request('/console');
     const html = await page.text();
     assert.match(html, /data-dev-login="0"/);
     assert.match(html, /Paste a token/);

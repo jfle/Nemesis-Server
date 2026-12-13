@@ -124,6 +124,22 @@ function score(label:string){
   return (/⚡|cached|\[RD\+\]/i.test(label)?30:0)+(/1080/.test(label)?20:/720/.test(label)?15:0)+
     (/264|avc/i.test(label)?25:0)-(/2160|4k|hdr|remux|dolby.vision/i.test(label)?50:0)-(/camrip|hdcam|telesync/i.test(label)?100:0);
 }
+/**
+ * Browser playback uses one stream source: the user's AIOStreams (or similar
+ * aggregator) manifest link from the add-on settings. The aggregator does the
+ * combining and ranking; this server builds no provider links of its own.
+ */
+export function streamSource():string[]{
+  let raw=(process.env.AIOSTREAMS_URL||'').trim();
+  if(!raw)return [];
+  if(raw.startsWith('stremio://'))raw='https://'+raw.slice('stremio://'.length);
+  try{
+    const u=new URL(raw);
+    if(u.protocol!=='https:')return [];
+    if(!u.pathname.endsWith('/manifest.json'))u.pathname=u.pathname.replace(/\/+$/,'')+'/manifest.json';
+    return [u.href];
+  }catch{return []}
+}
 export function registerStreams(app:App){
   const server=sourceServer();
   app.post('/api/web/play/:item',requireAuth(),async c=>{
@@ -142,9 +158,8 @@ export function registerStreams(app:App){
     if(!id)id=(await metadata.details(type,item.tmdbId).catch(()=>null))?.externalIds.imdb;
     if(!id||!/^tt\d+$/.test(id))return c.json({error:{message:'No IMDb match for this title.'}},404);
     const key=type==='series'?id+':'+season+':'+episode:id;
-    let providers:string[];
-    try{providers=JSON.parse(readFileSync(process.env.WEB_PROVIDERS||'/data/web-providers.json','utf8'))}
-    catch{return c.json({error:{message:'No server providers configured.'}},503)}
+    const providers=streamSource();
+    if(!providers.length)return c.json({error:{message:'Add your AIOStreams link in the Nemesis add-on settings to play in the browser.'}},503);
     const addr=server.address();if(!addr||typeof addr==='string')throw Error();
     if(probe){
       const available=async (target:string)=>{

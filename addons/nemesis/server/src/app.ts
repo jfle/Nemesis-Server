@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -28,6 +28,7 @@ import type { FetchLike } from './util/fetch.js';
 import { nowIso } from './util/time.js';
 import { SERVICE_NAME, VERSION } from './version.js';
 import { renderConsole } from './web/console.js';
+import { PLAYER_ROUTES, renderApp } from './web/app.js';
 import { renderDevicePage } from './web/device.js';
 
 export interface BuildAppOptions extends CreateServicesOptions {
@@ -113,10 +114,17 @@ export function buildApp(options: BuildAppOptions): App {
     c.json({ error: { code: 'not_found', message: 'Route not found' }, requestId: c.get('requestId') }, 404),
   );
 
-  app.get('/web-player', c => options.config.consoleEnabled ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig })) : c.notFound());
+  // The browser player opens at / (the Home Assistant panel) and at /home, /discover,
+  // /search and /library (dashboard buttons). The admin console moved to /console.
+  const consolePage = (c: Context) => options.config.consoleEnabled ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig })) : c.notFound();
+  app.get('/console', consolePage);
+  app.get('/web-player', consolePage);
+  for (const route of PLAYER_ROUTES) {
+    app.get('/' + route, (c) => options.config.consoleEnabled ? c.html(renderApp()) : c.notFound());
+  }
   app.get('/', (c) =>
     options.config.consoleEnabled
-      ? c.html(renderConsole({ devLogin: options.config.allowInsecureConfig }))
+      ? c.html(renderApp())
       : c.json({
           name: SERVICE_NAME,
           version: VERSION,

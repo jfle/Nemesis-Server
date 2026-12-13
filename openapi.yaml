@@ -38,9 +38,9 @@ paths:
   /:
     get:
       tags: [system]
-      summary: Browser console
+      summary: Browser player (the Home Assistant panel)
       description: |
-        Returns the built-in HTML console. When `NEMESIS_CONSOLE_ENABLED=0` the
+        Returns the Nemesis browser player; the admin console is at `/console`. When `NEMESIS_CONSOLE_ENABLED=0` the
         endpoint returns the JSON service banner instead, for API-only
         deployments.
       security: []
@@ -88,6 +88,51 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HealthDegraded" }
 
+  /console:
+    get:
+      summary: Admin console (profiles, history, lists, imports)
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
+  /home:
+    get:
+      summary: Browser player, home page
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
+  /discover:
+    get:
+      summary: Browser player, Discover page
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
+  /search:
+    get:
+      summary: Browser player, Search page
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
+  /library:
+    get:
+      summary: Browser player, Library page
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
   /web-player:
     get:
       summary: Browser media player

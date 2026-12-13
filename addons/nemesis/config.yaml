@@ -1,8 +1,8 @@
 name: Nemesis Server
-version: "1.2.8"
+version: "1.3.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
-description: Profile, library, viewing-history and ratings server for the Nemesis player, with browser console.
+description: Profile, library, viewing-history and ratings server for the Nemesis player, with a browser player in the Home Assistant sidebar.
 arch:
   - aarch64
   - amd64
@@ -32,6 +32,7 @@ watchdog: http://[HOST]:8787/health
 hassio_api: true
 options:
   tmdb_read_token: ""
+  aiostreams_url: ""
   token_secret: ""
   public_base_url: ""
   nabu_casa_url: ""
@@ -44,6 +45,7 @@ options:
   ssl_keyfile: privkey.pem
 schema:
   tmdb_read_token: password
+  aiostreams_url: password?
   token_secret: password
   public_base_url: str
   nabu_casa_url: str

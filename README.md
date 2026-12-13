@@ -34,9 +34,16 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
   Assistant password. Each device gets its own session that you can sign out
   from the console.
 
-### A console in the Home Assistant sidebar
-- Opens from the **Nemesis** panel and signs you in as your Home Assistant
-  user automatically, on any device, including through Home Assistant Cloud.
+### A player in the Home Assistant sidebar
+- The **Nemesis** panel opens a browser version of the player, signed in as
+  your Home Assistant user: **Home**, **Discover**, **Search** and
+  **Library**, title pages with seasons and episodes, and playback through
+  your AIOStreams link. Dashboard buttons can open it straight on Discover,
+  Search or Library (see the add-on documentation).
+
+### An admin console
+- Opens from **Console** in the player's menu (or `/console`) and signs you
+  in the same way, on any device, including through Home Assistant Cloud.
 - **Library** with search, filters, sorting, bulk actions and a title page
   with cast, seasons, episode ratings and your watched marks (TMDB details
   when a TMDB token is set).
@@ -52,10 +59,10 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
 - **Export** all of a profile's data as JSON at any time.
 
 ### Web player
-- Play library titles in the browser from the console (**Web player**), with
-  resume, next episode, automatic subtitle choice and timing correction, and
-  intro and recap skipping with Undo. It needs your own stream provider
-  links in the add-on's private settings (see the add-on documentation).
+- Play titles in the browser from the player or the console, with resume,
+  automatic subtitle choice and timing correction, and intro and recap
+  skipping with Undo. It streams through your AIOStreams link, set in the
+  add-on's `aiostreams_url` option.
 
 ### Cinema mode built in
 - With the Mosquitto broker add-on running, every Nemesis player gets

@@ -39,8 +39,10 @@ TV pairing at its own Home Assistant panel.
 
 ## 3. Open the console
 
-Select **Nemesis** in the Home Assistant sidebar. You are signed in as your
-Home Assistant user, and your account and first profile are created. Other
+Select **Nemesis** in the Home Assistant sidebar. The Nemesis Player opens,
+signed in as your Home Assistant user, and your account and first profile are
+created. The admin console is under **Console** in its menu. To play in the
+browser, paste your AIOStreams link into the add-on's `aiostreams_url` option. Other
 people in the house who have a Home Assistant login get their own account the
 same way.
 
