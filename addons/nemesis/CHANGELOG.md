@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+Keep the Home Assistant media browser subscribed while players are connected so cached Library and Discover results arrive reliably. Skip unrelated device identifiers during discovery. Restart Core once after the update.
+
 ## 1.5.0
 
 Set AIOStreams once in the Home Assistant app settings for web playback and paired Android players. Open /web-player for Library, Discover and local media. Restart Home Assistant Core after updating the integration to browse titles and episodes on Nemesis Player 6.4 devices.
