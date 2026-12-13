@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import secrets
 import json
 import logging
 import math
@@ -11,6 +13,8 @@ from typing import Any
 
 from homeassistant.components import mqtt
 from homeassistant.components.media_player import (
+    BrowseMedia,
+    MediaClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
@@ -285,6 +289,8 @@ class NemesisPlayer(MediaPlayerEntity):
             features |= FEATURE.TURN_ON | FEATURE.TURN_OFF
         if self._online:
             features |= FEATURE.PLAY_MEDIA | FEATURE.TURN_ON
+            if "browse" in self._commands:
+                features |= FEATURE.BROWSE_MEDIA
             if self._active:
                 features |= FEATURE.PLAY | FEATURE.PAUSE | FEATURE.STOP
                 if self.media_duration:
@@ -323,6 +329,61 @@ class NemesisPlayer(MediaPlayerEntity):
 
     async def async_media_next_track(self) -> None:
         await self._command("next")
+
+    async def async_browse_media(
+        self, media_content_type: MediaType | str | None = None, media_content_id: str | None = None
+    ) -> BrowseMedia:
+        """Browse the selected player's profile without storing a second server login."""
+        folder = media_content_id or "root"
+
+        def directory(key: str, title: str, children: list[BrowseMedia] | None = None) -> BrowseMedia:
+            return BrowseMedia(media_class=MediaClass.DIRECTORY, media_content_type="nemesis",
+                               media_content_id=key, title=title, can_play=False, can_expand=True, children=children)
+
+        if folder == "root":
+            return directory("root", "Nemesis", [directory("library", "Library"), directory("discover", "Discover")])
+        if not re.fullmatch(r"(?:library|discover)(?:/[0-9]{1,6})?|series/tt[0-9]{1,10}(?:/[0-9]{1,4})?", folder):
+            raise ServiceValidationError("Unknown Nemesis folder")
+        request = secrets.token_hex(16)
+        response = asyncio.get_running_loop().create_future()
+
+        @callback
+        def receive(msg: mqtt.ReceiveMessage) -> None:
+            payload = _json(msg.payload)
+            if payload.get("request") == request and not response.done():
+                response.set_result(payload)
+
+        remove = await mqtt.async_subscribe(self.hass, topic(self._player, "browse"), receive, qos=1)
+        try:
+            await self._command("browse", request=request, folder=folder)
+            async with asyncio.timeout(25):
+                result = await response
+        except TimeoutError as err:
+            raise HomeAssistantError("Nemesis did not respond. Open the player and try again.") from err
+        finally:
+            remove()
+        if result.get("error"):
+            raise HomeAssistantError("Nemesis could not load this folder. Check the player pairing.")
+        children = []
+        for item in result.get("items", []):
+            key, kind, title = item["id"], item["kind"], item["title"]
+            if kind == "folder":
+                children.append(directory(key, title))
+                continue
+            series = kind == "series"
+            media_class, media_type = {
+                "movie": (MediaClass.MOVIE, MediaType.MOVIE),
+                "episode": (MediaClass.EPISODE, MediaType.EPISODE),
+                "series": (MediaClass.TV_SHOW, "nemesis"),
+                "resume": (MediaClass.TV_SHOW, MediaType.TVSHOW),
+            }[kind]
+            children.append(BrowseMedia(
+                media_class=media_class, media_content_type=media_type, title=title,
+                media_content_id="series/" + key if series else key, thumbnail=item.get("poster"),
+                can_play=not series, can_expand=series,
+            ))
+        name = {"library": "Library", "discover": "Discover", "series": "Episodes"}[folder.split("/")[0]]
+        return directory(folder, name, children)
 
     async def async_play_media(self, media_type: MediaType | str, media_id: str, **kwargs: Any) -> None:
         link = DEEP_LINK.fullmatch(media_id)

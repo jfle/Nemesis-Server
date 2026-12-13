@@ -1,3 +1,4 @@
+import { registerPlayerSource } from './player-source.js';
 import { registerStreams } from './streams.js';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
@@ -57,6 +58,7 @@ async function main(): Promise<void> {
   });
   // Home network listener only: the remote-access app below never gets it.
   registerHomeAssistantRoutes(app);
+  registerPlayerSource(app);
   if (config.consoleEnabled) {
     registerStreams(app);
     for (const [path,file] of [['/hls.min.js','hls.js/dist/hls.min.js'],['/dash.min.js','dashjs/dist/legacy/umd/dash.all.min.js']] as const) {
@@ -81,6 +83,7 @@ async function main(): Promise<void> {
   if (tls && certFile && keyFile) {
     const publicConfig = publicListenerConfig(config);
     const publicApp = buildApp({ db, config: publicConfig });
+    registerPlayerSource(publicApp);
     publicServer = serve(
       {
         fetch: publicApp.fetch,
