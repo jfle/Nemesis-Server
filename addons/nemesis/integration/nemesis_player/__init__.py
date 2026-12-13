@@ -30,7 +30,10 @@ def mqtt_devices(hass: HomeAssistant) -> dict[str, dr.DeviceEntry]:
     found: dict[str, dr.DeviceEntry] = {}
     for mqtt_entry in hass.config_entries.async_entries("mqtt"):
         for device in dr.async_entries_for_config_entry(registry, mqtt_entry.entry_id):
-            for domain, identifier in device.identifiers:
+            for pair in device.identifiers:
+                if len(pair) != 2:
+                    continue
+                domain, identifier = pair
                 if domain == "mqtt" and PLAYER_ID.fullmatch(identifier):
                     found[identifier] = device
     return found

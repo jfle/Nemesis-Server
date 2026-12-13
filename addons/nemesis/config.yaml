@@ -1,5 +1,5 @@
 name: Nemesis Server
-version: "1.5.0"
+version: "1.5.1"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the Nemesis player, with a browser player in the Home Assistant sidebar.

@@ -104,6 +104,7 @@ class NemesisPlayer(MediaPlayerEntity):
         self._details_at: datetime | None = None
         self._volume: dict[str, Any] = {}
         self._commands: set[str] = set()
+        self._browse_requests: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -139,6 +140,9 @@ class NemesisPlayer(MediaPlayerEntity):
             self.async_write_ha_state()
 
         for leaf, handler in (
+            # Subscribe for the entity lifetime. HA batches MQTT subscriptions, so
+            # subscribing immediately before publishing loses fast replies.
+            ("browse", self._browse_reply),
             ("availability", availability),
             ("playback", playback),
             ("details", details),
@@ -330,6 +334,15 @@ class NemesisPlayer(MediaPlayerEntity):
     async def async_media_next_track(self) -> None:
         await self._command("next")
 
+    @callback
+    def _browse_reply(self, msg: mqtt.ReceiveMessage) -> None:
+        payload = _json(msg.payload)
+        nonce = payload.get("request")
+        if isinstance(nonce, str):
+            response = self._browse_requests.get(nonce)
+            if response is not None and not response.done():
+                response.set_result(payload)
+
     async def async_browse_media(
         self, media_content_type: MediaType | str | None = None, media_content_id: str | None = None
     ) -> BrowseMedia:
@@ -347,13 +360,7 @@ class NemesisPlayer(MediaPlayerEntity):
         request = secrets.token_hex(16)
         response = asyncio.get_running_loop().create_future()
 
-        @callback
-        def receive(msg: mqtt.ReceiveMessage) -> None:
-            payload = _json(msg.payload)
-            if payload.get("request") == request and not response.done():
-                response.set_result(payload)
-
-        remove = await mqtt.async_subscribe(self.hass, topic(self._player, "browse"), receive, qos=1)
+        self._browse_requests[request] = response
         try:
             await self._command("browse", request=request, folder=folder)
             async with asyncio.timeout(25):
@@ -361,7 +368,7 @@ class NemesisPlayer(MediaPlayerEntity):
         except TimeoutError as err:
             raise HomeAssistantError("Nemesis did not respond. Open the player and try again.") from err
         finally:
-            remove()
+            self._browse_requests.pop(request, None)
         if result.get("error"):
             raise HomeAssistantError("Nemesis could not load this folder. Check the player pairing.")
         children = []
