@@ -1,4 +1,4 @@
-FROM node:24-alpine
+﻿FROM node:24-alpine
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ COPY server/src ./src
 COPY server/migrations ./migrations
 COPY server/README.md ./README.md
 
-COPY addon-entry.mjs discovery.mjs integration.mjs config.yaml ./
+COPY addon-entry.mjs integration.mjs config.yaml ./
 COPY integration/nemesis_player ./integration/nemesis_player
 
 RUN npm run build && npm prune --omit=dev
@@ -22,3 +22,4 @@ RUN npm run build && npm prune --omit=dev
 EXPOSE 8787 8788
 
 CMD ["node", "addon-entry.mjs"]
+

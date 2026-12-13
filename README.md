@@ -63,6 +63,10 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
   automatic subtitle choice and timing correction, and intro and recap
   skipping with Undo. It streams through your AIOStreams link, set in the
   add-on's `aiostreams_url` option.
+- **One subtitle-translation key for every screen.** Set a DeepSeek key once
+  in the add-on's `deepseek_api_key` option; the browser player translates
+  through the server and paired Nemesis players fetch it once, so no device
+  needs its own key.
 
 ### Cinema mode built in
 - With the Mosquitto broker add-on running, every Nemesis player gets

@@ -68,6 +68,13 @@ copy the **API Read Access Token** from
 [Settings › API](https://www.themoviedb.org/settings/api), paste it into the
 add-on's **Configuration › TMDB Read Token**, save and restart the add-on.
 
+**Subtitle translation (optional).** To translate subtitles when none exist in
+your language, create a DeepSeek key at
+[platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) and
+paste it into **Configuration › DeepSeek API Key**. It is set once here and
+used by the browser player and every paired player, so no device needs its own
+key: the browser player never sees it, and paired players fetch it once.
+
 ## 6. Optional: remote access
 
 Players use the home address at home. To keep syncing away from home, pick

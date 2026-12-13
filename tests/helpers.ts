@@ -26,6 +26,8 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     tmdbReadToken: null,
     tmdbApiKey: null,
     tmdbBaseUrl: 'https://api.themoviedb.org/3',
+    deepseekApiKey: null,
+    deepseekModel: 'deepseek-flash',
     cinemetaBaseUrl: 'https://v3-cinemeta.strem.io',
     metadataCacheTtlSeconds: 3600,
     continueWatchingDays: 90,

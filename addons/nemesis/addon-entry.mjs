@@ -167,6 +167,7 @@ try {
   // environment, so Docker/compose env always wins).
   setFromOption('TMDB_READ_TOKEN', options.tmdb_read_token);
   setFromOption('AIOSTREAMS_URL', options.aiostreams_url);
+  setFromOption('DEEPSEEK_API_KEY', options.deepseek_api_key);
   setFromOption('PUBLIC_BASE_URL', options.public_base_url);
 
   // Ask Supervisor about this add-on and the host, so a fresh install needs
@@ -275,9 +276,6 @@ try {
     process.env.NEMESIS_HA_SOCKET = '/homeassistant/.nemesis-control.sock';
   }
   await import('./dist/entries/node.js');
-  // Player sensors in Home Assistant over MQTT (when the Mosquitto add-on runs).
-  void import('./discovery.mjs').then(({ startDiscovery }) => startDiscovery({ lanIp }))
-    .catch(() => console.warn('[nemesis-addon] Could not start MQTT discovery'));
   // Media players in Home Assistant: the Nemesis Player integration, kept in step with this add-on.
   void import('./integration.mjs').then(({ startIntegration }) => startIntegration(options))
     .catch(() => console.warn('[nemesis-addon] Could not install the Nemesis integration'));

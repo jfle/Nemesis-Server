@@ -30,7 +30,6 @@
     "hls.js": "^1.7.5",
     "hono": "^5.0.1",
     "ipaddr.js": "^2.5.0",
-    "mqtt": "5.17.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {

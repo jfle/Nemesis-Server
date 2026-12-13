@@ -31,6 +31,7 @@ tags:
   - name: import
   - name: metadata
   - name: settings
+  - name: translation
   - name: releases
   - name: data
 
@@ -1730,6 +1731,146 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/ai:
+    get:
+      tags: [translation]
+      summary: Translation providers the server can use
+      description: |
+        The key set once in the add-on options (`deepseek_api_key`) is shown as
+        a provider with `source: server`; its key is never returned, only
+        whether one is stored.
+      responses:
+        "200":
+          description: Provider summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configured: { type: boolean }
+                  server: { type: boolean }
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        label: { type: string }
+                        kind: { type: string, enum: [openai, anthropic, gemini, deepseek] }
+                        baseUrl: { type: string }
+                        model: { type: string }
+                        enabled: { type: boolean }
+                        source: { type: string, enum: [server, profile] }
+                        hasKey: { type: boolean }
+                        keyTail: { type: string }
+                  kinds:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        label: { type: string }
+                        type: { type: string }
+                        baseUrl: { type: string }
+                        model: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [translation]
+      summary: Replace the active profile's translation providers
+      description: |
+        The server-wide provider from the add-on options is not part of this
+        list and cannot be changed here. A provider sent without `key` keeps
+        the key already stored for the same kind, base URL and model.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [providers]
+              properties:
+                providers:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      kind: { type: string }
+                      baseUrl: { type: string }
+                      model: { type: string }
+                      key: { type: string }
+                      enabled: { type: boolean }
+      responses:
+        "200":
+          description: Saved; returns the same summary as GET
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/ai/config:
+    get:
+      tags: [translation]
+      summary: Provider list with keys, for paired players that translate on the device
+      description: |
+        Same providers as GET /api/ai, including the stored keys, so a paired
+        player can translate without asking the user for a key on every device.
+        The browser player uses POST /api/ai/translate instead and never sees
+        keys. Cache-Control is `private, no-store`.
+      responses:
+        "200":
+          description: Providers with keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: { type: string }
+                        model: { type: string }
+                        baseUrl: { type: string }
+                        key: { type: string }
+                        enabled: { type: boolean }
+                        source: { type: string, enum: [server, profile] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/ai/translate:
+    post:
+      tags: [translation]
+      summary: Translate subtitle lines through the server's provider
+      description: |
+        The subtitle text is sent to the provider by the server, so the key
+        never reaches the browser player or a paired player.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines, language]
+              properties:
+                lines:
+                  type: array
+                  maxItems: 4000
+                  items: { type: string, maxLength: 2000 }
+                language: { type: string, maxLength: 40 }
+      responses:
+        "200":
+          description: One translated line per input line, in order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines:
+                    type: array
+                    items: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/export:
     get:
       tags: [data]
@@ -1944,6 +2085,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadGateway:
+      description: The translation provider did not answer
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

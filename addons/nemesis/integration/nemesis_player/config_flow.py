@@ -1,4 +1,4 @@
-"""Add Nemesis players: found over MQTT (shown under Discovered), or picked from the list."""
+"""Add Nemesis players: pick one of the players paired with Nemesis Server."""
 
 from __future__ import annotations
 
@@ -9,14 +9,8 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers import entity_registry as er, selector
 
-try:
-    from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
-except ImportError:  # Home Assistant before 2025.1
-    from homeassistant.components.mqtt import MqttServiceInfo  # type: ignore[attr-defined,no-redef]
-
-from . import known_players
 from .control import active_players
-from .const import AVAILABILITY, CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, DOMAIN
+from .const import CONF_NAME, CONF_PLAYER, CONF_REMOTE, CONF_VOLUME, DOMAIN
 
 
 def _entity(domain: str) -> selector.EntitySelector:
@@ -40,18 +34,6 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
     _player: str
     _name: str
 
-    async def async_step_mqtt(self, discovery_info: MqttServiceInfo) -> ConfigFlowResult:
-        """A player published its availability: offer it under Discovered."""
-        match = AVAILABILITY.fullmatch(discovery_info.topic)
-        if not match:
-            return self.async_abort(reason="not_nemesis")
-        self._player = match.group(1)
-        await self.async_set_unique_id(self._player)
-        self._abort_if_unique_id_configured()
-        self._name = known_players(self.hass).get(self._player, "Nemesis Player")
-        self.context["title_placeholders"] = {"name": self._name}
-        return await self.async_step_confirm()
-
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask before adding the discovered player."""
         if user_input is not None:
@@ -60,9 +42,9 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="confirm", description_placeholders={"name": self._name})
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Pick one of the players Home Assistant already knows from MQTT."""
+        """Pick one of the players paired with Nemesis Server."""
         configured = {entry.unique_id for entry in self._async_current_entries()}
-        players = {key: name for key, name in (await active_players(self.hass) | known_players(self.hass)).items() if key not in configured}
+        players = {key: name for key, name in (await active_players(self.hass)).items() if key not in configured}
         if not players:
             return self.async_abort(reason="no_players")
         if user_input is not None:
@@ -78,7 +60,7 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
         """Change the player, and the optional Android TV remote (power) and volume device."""
         entry = self._get_reconfigure_entry()
         others = {e.unique_id for e in self._async_current_entries() if e.entry_id != entry.entry_id}
-        players = {key: name for key, name in (await active_players(self.hass) | known_players(self.hass)).items() if key not in others}
+        players = {key: name for key, name in (await active_players(self.hass)).items() if key not in others}
         if entry.data.get(CONF_PLAYER) and entry.data[CONF_PLAYER] not in players:
             players[entry.data[CONF_PLAYER]] = entry.data[CONF_PLAYER]
         errors: dict[str, str] = {}
