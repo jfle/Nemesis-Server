@@ -8,7 +8,7 @@
       },
       "user": {
         "title": "Add a Nemesis player",
-        "description": "Players appear here once they report to Home Assistant's MQTT broker (pair them with the Nemesis Server add-on, or set the broker in the player's Settings > Integrations).",
+        "description": "Pair your player with Nemesis Server and open it to make it available here.",
         "data": { "player_id": "Player" }
       },
       "reconfigure": {
@@ -23,7 +23,7 @@
     },
     "abort": {
       "already_configured": "This player is already added.",
-      "no_players": "No Nemesis player has reported to Home Assistant yet. Pair it with the Nemesis Server add-on, or set the MQTT broker in the player's Settings > Integrations.",
+      "no_players": "No Nemesis player has reported to Home Assistant yet. Pair it with Nemesis Server and open the player.",
       "not_nemesis": "This is not a Nemesis player.",
       "reconfigure_successful": "Saved."
     },

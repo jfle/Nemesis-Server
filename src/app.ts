@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { registerAiRoutes } from './ai/routes.js';
+import { AiService } from './ai/service.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerDevRoutes } from './auth/routes.dev.js';
 import { registerProfileRoutes } from './auth/routes.profiles.js';
@@ -213,6 +215,10 @@ export function buildApp(options: BuildAppOptions): App {
   registerImportRoutes(app);
   registerMetadataRoutes(app);
   registerSettingsRoutes(app);
+  registerAiRoutes(app, new AiService(services.settings, {
+    deepseekApiKey: options.config.deepseekApiKey,
+    deepseekModel: options.config.deepseekModel,
+  }));
   registerExportRoutes(app);
   registerReleasesRoutes(app);
   registerRealtimeRoutes(app);
@@ -300,6 +306,7 @@ const ENDPOINTS = {
     'GET /api/metadata/series/:tmdbId/seasons/:season',
   ],
   settings: ['GET /api/settings', 'PUT /api/settings', 'PATCH /api/settings'],
+  translation: ['GET /api/ai', 'GET /api/ai/config', 'PUT /api/ai', 'POST /api/ai/translate'],
   releases: [
     'GET /api/calendar',
     'GET /api/calendar/subscription',

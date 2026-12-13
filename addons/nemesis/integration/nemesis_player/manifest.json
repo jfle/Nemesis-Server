@@ -3,12 +3,10 @@
   "name": "Nemesis Player",
   "codeowners": ["@jfle"],
   "config_flow": true,
-  "dependencies": ["mqtt"],
   "documentation": "https://github.com/jfle/Nemesis-Server/tree/main/addons/nemesis#home-assistant-media-players",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/jfle/Nemesis-Server/issues",
-  "mqtt": ["nemesis/player/+/availability"],
   "requirements": [],
-  "version": "2.1.1"
+  "version": "3.0.0"
 }

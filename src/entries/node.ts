@@ -1,3 +1,4 @@
+import { attachControl } from '../homeassistant/control.js';
 import { registerPlayerSource } from './player-source.js';
 import { registerStreams } from './streams.js';
 import { serve } from '@hono/node-server';
@@ -8,7 +9,6 @@ import type { Server as HttpsServer } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../app.js';
-import { registerHomeAssistantRoutes } from '../homeassistant/routes.js';
 import { userFromIngressHeaders } from '../http/ingress.js';
 import { describeConfig, loadConfig, publicListenerConfig } from '../config.js';
 import { loadTlsMaterial } from './tls.js';
@@ -57,7 +57,6 @@ async function main(): Promise<void> {
       ),
   });
   // Home network listener only: the remote-access app below never gets it.
-  registerHomeAssistantRoutes(app);
   registerPlayerSource(app);
   if (config.consoleEnabled) {
     registerStreams(app);
@@ -118,6 +117,8 @@ async function main(): Promise<void> {
   }
 
   const services = createServices(db, config);
+  const controlPath = process.env.NEMESIS_HA_SOCKET;
+  const closeControl = controlPath ? attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token)) : undefined;
   const backfillImdb = (): void => {
     void services.importer
       .backfillImdbIds(500)
@@ -148,6 +149,7 @@ async function main(): Promise<void> {
     clearInterval(housekeeping);
     if (certReload) clearInterval(certReload);
     publicServer?.close();
+    closeControl?.();
     server.close(() => {
       void db.close().finally(() => process.exit(0));
     });

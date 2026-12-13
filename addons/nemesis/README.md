@@ -36,6 +36,7 @@ database and token secret live in the add-on's `/data` and are kept.
 | --- | --- |
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the player, console and library. Needed for Discover and Search. |
 | `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the Nemesis player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
+| `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired Nemesis player. No device needs its own key: the browser player never sees it and paired players fetch it once. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
 | `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
@@ -68,7 +69,16 @@ Defaults on first start: port `8787`, database at
   Nemesis owner/member roles still gate sensitive actions. Direct-port
   access keeps the normal dev/token sign-in.
 
-### Remote access (DynDNS or static public IP)
+### Subtitle translation (AI)
+
+The browser player and Nemesis Player 6.6 translate subtitles through a
+provider configured once on the server (**Web player → AI translation → Save
+on server**). The key is stored in the server's profile settings and never
+sent to the browser, which asks the server to translate. Paired players read
+the same configuration on start; changing it in a player's settings saves it
+back for every client.
+
+## Remote access (DynDNS or static public IP)
 
 1. Set `public_host` to your DynDNS name or static public IP and
    restart the add-on. The log shows `remote access: HTTPS on port 8788`.
@@ -223,21 +233,21 @@ install from the add-on store uses a different prefix).
 
 ## Player sensors and cinema mode
 
-When the **Mosquitto broker** add-on runs, Nemesis Server adds sensors to each
-Nemesis player's MQTT device (**Settings → Devices & services → MQTT**). The
-broker credentials come from Supervisor, so there is nothing to set up.
+The Nemesis Player integration creates the sensors on each player's device
+(**Settings → Devices & services → Nemesis Player**). They follow the same
+state the media player uses, delivered over the local socket, so no MQTT
+broker is involved.
 
 - **Playback active**: on while playing, paused or buffering, off when stopped,
   unavailable when the player is offline. Use it for cinema mode.
 - **Player connected**: tells a disconnect apart from a stop.
 - **Playing**, **Paused**, **Buffering**: one sensor per state.
 - **Playback session**: the playback state, with the latest details as attributes.
+- **Playback status**, **Current title**, **Foreground app** and
+  **Last remote or touch activity** come from the player itself.
 - Detail sensors (media type, IMDb ID, season, episode, position, duration,
   remaining time, progress, resolution, source, playback engine) become
   available when the player reports them.
-
-The broker keeps the last playback state, so restarting the add-on does not
-interrupt an automation. Limit broker access to trusted devices.
 
 ## Home Assistant media players
 
@@ -246,16 +256,11 @@ stop, seek, next episode, volume and mute, the title and episode on screen with
 its poster, position and source, and **play a title** (`media_player.play_media`
 with an IMDb id such as `tt1219024`, or `tt1219024:1:2` for an episode).
 
-1. With the **Mosquitto broker** add-on running, this add-on installs the
-   **Nemesis Player** integration into `custom_components` and shows a
-   notification. Restart Home Assistant once.
-2. Players paired with this server report to the broker by themselves (an
-   up-to-date player, **Use the Nemesis Server's broker** in Settings › Integrations,
-   on by default). The add-on hands them the broker login only on the home
-   network address, never on the remote-access port.
-3. Each player then appears under **Settings → Devices & services →
-   Discovered**. Press **Add**. The media player joins the player's MQTT device,
-   next to its sensors.
+1. Enable the Nemesis Player integration in this app and restart Home Assistant Core after the install notification.
+2. Open Nemesis Player 6.5 or later on your home network and pair it with the server.
+3. In **Settings → Devices & services → Add integration → Nemesis Player**, select your player. Existing entries reconnect automatically.
+
+The media player and its sensors use the paired LAN WebSocket and a local socket shared with Core. Its transport attribute reads **native**. No broker, extra port or Home Assistant token is needed. Older clients that only speak MQTT can still be controlled, but nothing in this add-on requires a broker.
 
 Optional, per player (**Reconfigure**): an **Android TV remote** entity, so the
 media player can turn the TV box on and off, and another **media player** (the
