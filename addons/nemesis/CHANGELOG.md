@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1
+
+**Nabu Casa found automatically**: with `nabu_casa_url` empty, the server asks Home Assistant Cloud for its remote address, so pairing links work from anywhere without typing it. A value you set yourself still wins.
+
 ## 1.9.0
 
 **Nemesis Server is now AtlasMedia Server**, with a new logo of the Titan Atlas carrying the sky. The add-on, its sidebar panel, the browser player, the console and the Home Assistant integration (now "AtlasMedia Player") use the new name and icon.

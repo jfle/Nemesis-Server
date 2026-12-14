@@ -131,6 +131,47 @@ async function supervisorGet(path) {
   }
 }
 
+/**
+ * The Home Assistant Cloud (Nabu Casa) remote UI address, asked from Home
+ * Assistant itself (websocket command cloud/status through the Supervisor
+ * proxy; needs homeassistant_api). Null when Cloud is not signed in or
+ * remote access is off. Nothing is logged: the address is the user's.
+ */
+async function cloudRemoteOrigin() {
+  const token = process.env.SUPERVISOR_TOKEN;
+  if (!token || typeof WebSocket !== 'function') return null;
+  return await new Promise((resolve) => {
+    let ws;
+    const finish = (value) => {
+      clearTimeout(timer);
+      try { ws?.close(); } catch { /* already closed */ }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    try {
+      ws = new WebSocket('ws://supervisor/core/websocket');
+    } catch {
+      finish(null);
+      return;
+    }
+    ws.onerror = () => finish(null);
+    ws.onclose = () => finish(null);
+    ws.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(String(event.data)); } catch { finish(null); return; }
+      if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
+      else if (msg.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'cloud/status' }));
+      else if (msg.type === 'auth_invalid') finish(null);
+      else if (msg.type === 'result' && msg.id === 1) {
+        const r = msg.success ? msg.result : null;
+        const domain = typeof r?.remote_domain === 'string' ? r.remote_domain.trim() : '';
+        const on = r?.logged_in === true && r?.remote_enabled !== false;
+        finish(on && /^[a-z0-9.-]+\.ui\.nabu\.casa$/i.test(domain) ? `https://${domain}` : null);
+      }
+    };
+  });
+}
+
 /** The host's primary IPv4 address on the home network, from Supervisor. */
 function primaryIpv4(network) {
   const interfaces = Array.isArray(network?.interfaces) ? network.interfaces : [];
@@ -177,9 +218,14 @@ try {
   const slug = typeof selfInfo?.slug === 'string' ? selfInfo.slug : null;
   const ingressPathRaw = selfInfo?.ingress_url || selfInfo?.ingress_entry;
   const ingressPath = typeof ingressPathRaw === 'string' && ingressPathRaw.startsWith('/') ? ingressPathRaw.replace(/\/+$/, '') : null;
-  const nabuOrigin = typeof options.nabu_casa_url === 'string' && options.nabu_casa_url.trim() !== ''
+  // Nabu Casa: the option when set, otherwise found automatically from Home Assistant Cloud.
+  let nabuOrigin = typeof options.nabu_casa_url === 'string' && options.nabu_casa_url.trim() !== ''
     ? options.nabu_casa_url.trim().replace(/\/+$/, '')
     : null;
+  if (!nabuOrigin) {
+    nabuOrigin = await cloudRemoteOrigin().catch(() => null);
+    if (nabuOrigin) console.log('[nemesis-addon] Found the Home Assistant Cloud (Nabu Casa) remote address automatically');
+  }
 
   // Nabu Casa HTTPS: when no explicit public_base_url is set, derive it as
   // <nabu_casa_url origin> + <this add-on's Supervisor ingress path>.
