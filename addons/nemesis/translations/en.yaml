@@ -16,7 +16,7 @@ configuration:
     description: Base URL for calendar subscriptions and the fallback pairing page. Leave empty (recommended) and the add-on uses the Nabu Casa address when set, otherwise this Home Assistant host's home network address on port 8787.
   nabu_casa_url:
     name: Nabu Casa URL
-    description: Your Home Assistant Cloud remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path.
+    description: Leave empty (recommended) to find it automatically from Home Assistant Cloud. Otherwise your remote-UI origin, e.g. https://your-instance.ui.nabu.casa (Settings → Home Assistant Cloud → Remote UI). When Public Base URL is empty, the add-on derives its HTTPS public URL from this origin plus its Supervisor ingress path.
   pairing_url:
     name: Pairing link
     description: Optional. The page a TV's pairing QR code opens. Leave empty and it opens this add-on's panel in Home Assistant (through Nabu Casa when set, otherwise on the home network), where you approve the TV.

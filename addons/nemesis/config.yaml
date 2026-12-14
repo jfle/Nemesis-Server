@@ -1,5 +1,5 @@
 name: AtlasMedia Server
-version: "1.9.0"
+version: "1.9.1"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.
@@ -29,7 +29,9 @@ watchdog: http://[HOST]:8787/health
 # Reads the host's home network address and Home Assistant port (GET
 # /network/info, /core/info) so pairing links work without hand-entered URLs.
 hassio_api: true
-# Tells you when Home Assistant needs a restart to load the AtlasMedia integration.
+# Tells you when Home Assistant needs a restart to load the AtlasMedia integration,
+# and reads the Home Assistant Cloud (Nabu Casa) remote address (websocket
+# cloud/status) so nabu_casa_url can stay empty.
 homeassistant_api: true
 options:
   tmdb_read_token: ""
