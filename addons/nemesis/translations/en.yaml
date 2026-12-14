@@ -5,9 +5,12 @@ configuration:
   aiostreams_url:
     name: AIOStreams link
     description: Your AIOStreams manifest link (the same one you add to the AtlasMedia player), used to play titles in the browser player. Leave empty to browse without browser playback. The link can contain your access keys, so it is stored as a password.
+  translation_providers:
+    name: Shared translation providers
+    description: Ordered JSON array of providers and keys for all profiles. Leave blank to use profile settings.
   deepseek_api_key:
     name: DeepSeek API key
-    description: Optional. One DeepSeek key for subtitle translation, used by the browser player and by every paired AtlasMedia player, so no device needs its own key. Create one at platform.deepseek.com/api_keys. It is stored as a password: the browser player never sees it, and paired players fetch it once instead of asking on every device.
+    description: Optional. One DeepSeek key for subtitle translation, used by the browser player and by every paired AtlasMedia player, so no device needs its own key. Create one at platform.deepseek.com/api_keys. It is stored as a password and stays on the server: every client translates through the server and never receives the key.
   token_secret:
     name: Token Secret
     description: Secret (>= 32 characters) used to sign auth tokens. Leave empty to auto-generate one on first start and persist it in the add-on's /data volume. If you set your own, keep it secret and back it up — changing it invalidates all existing logins.

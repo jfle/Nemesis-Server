@@ -397,22 +397,45 @@ function playMedia(item, selectedSeason, selectedEpisode){
     caption(data);
   };
   let kinds=[];
+  let providers=[];
   const language=el('input',{value:localStorage.getItem('nemesis.translate.lang')||'Greek','aria-label':'Translate to'});
   const aiStatus=el('span',{class:'meta'});
+  const aiHint=el('span',{class:'meta'});
+  const providerList=el('div',{class:'field'});
   const kind=el('select',{'aria-label':'Provider'});
   const model=el('input',{placeholder:'Model','aria-label':'Model'});
-  const key=el('input',{type:'password',placeholder:'Provider API key (stored on the server)',autocomplete:'off'});
-  const saveAi=button('Save on server',async()=>{
-    if(!kind.value){msg.textContent='Choose a provider.';return}
+  const key=el('input',{type:'password',placeholder:'Provider API key',autocomplete:'off'});
+  const describe=(p)=>[p.label||p.id,p.model].filter(Boolean).join(' \u00b7 ');
+  function drawProviders(){
+    providerList.replaceChildren(...providers.map((p,i)=>el('div',{class:'field'},
+      el('strong',{text:(i+1)+'. '+describe(p)}),
+      el('span',{class:'meta',text:p.hasKey?'key stored':'key missing'}),
+      el('button',{class:'btn',type:'button',text:'\u2191','aria-label':'Move up',disabled:i===0,onclick:()=>{const [x]=providers.splice(i,1);providers.splice(i-1,0,x);drawProviders()}}),
+      el('button',{class:'btn',type:'button',text:'\u2193','aria-label':'Move down',disabled:i===providers.length-1,onclick:()=>{const [x]=providers.splice(i,1);providers.splice(i+1,0,x);drawProviders()}}),
+      el('button',{class:'btn',type:'button',text:'Remove',onclick:()=>{providers.splice(i,1);drawProviders()}}))));
+    if(!providers.length)providerList.append(el('span',{class:'meta',text:'No profile provider yet. The server provider, when configured, is used first.'}));
+  }
+  const addProvider=button('Add provider',()=>{
+    if(!kind.value){aiHint.textContent='Choose a provider.';return}
+    if(providers.some(p=>p.id===kind.value)){aiHint.textContent='That provider is already in the list.';return}
+    if(providers.length>=10){aiHint.textContent='Up to 10 providers.';return}
+    const chosen=kinds.find(k=>k.id===kind.value);
+    const typed=key.value.trim();
+    providers.push({id:kind.value,label:chosen?.label||kind.value,model:model.value.trim()||chosen?.model||'',hasKey:Boolean(typed),newKey:typed});
+    key.value='';aiHint.textContent='Added. Save the list to apply it to every client.';
+    drawProviders();
+  });
+  const saveAi=button('Save provider order',async()=>{
     saveAi.disabled=true;
     try{
-      await api('/ai',{method:'PUT',body:{providers:[{id:kind.value,model:model.value.trim(),key:key.value.trim()}]}});
-      key.value='';msg.textContent='Translation provider saved on the server.';loadAi();
-    }catch(e){msg.textContent='Could not save the provider. '+e.message}
+      await api('/ai',{method:'PUT',body:{providers:providers.map(p=>({id:p.id,model:p.model,...(p.newKey?{key:p.newKey}:{})}))}});
+      msg.textContent='Translation providers saved on the server.';aiHint.textContent='';
+      await loadAi();
+    }catch(e){aiHint.textContent='Could not save the providers. '+e.message}
     finally{saveAi.disabled=false}
   });
-  // Hidden when the key is set once in the add-on options: nothing to enter here.
-  const aiEditor=el('div',{class:'field'},kind,model,key,saveAi);
+  // Hidden while the add-on options fix the providers: there is nothing to edit here then.
+  const aiEditor=el('div',{class:'field'},providerList,kind,model,key,el('div',{class:'toolbar'},addProvider,saveAi),aiHint);
   function loadAi(){
     return api('/ai').then(s=>{
       kinds=s.kinds||[];
@@ -420,19 +443,17 @@ function playMedia(item, selectedSeason, selectedEpisode){
         for(const k of kinds)kind.append(el('option',{value:k.id,text:k.label||k.id}));
         kind.onchange=()=>{const k=kinds.find(x=>x.id===kind.value);if(k)model.value=k.model||''};
       }
-      const active=(s.providers||[]).find(p=>p.enabled)||(s.providers||[])[0];
-      const server=(s.providers||[]).find(p=>p.source==='server');
-      aiEditor.hidden=Boolean(s.server);
-      aiStatus.textContent=active
-        ? ((s.server?'Using the server\u2019s ':'Server translation ready \u00b7 ')+(active.label||active.kind)+(active.model?' \u00b7 '+active.model:''))
-        : 'No translation provider configured on the server yet.';
-      if(active){
-        if(kind.querySelector('option[value="'+active.id+'"]'))kind.value=active.id;
-        model.value=active.model||'';
-      }else{
-        const k=kinds.find(x=>x.id===kind.value);if(k)model.value=k.model||'';
-      }
-      if(server)kind.value=server.id;
+      providers=(s.providers||[]).filter(p=>p.source!=='server').map(p=>({...p}));
+      const active=(s.providers||[]).filter(p=>p.enabled&&p.hasKey);
+      aiEditor.hidden=!s.editable;
+      aiStatus.textContent=s.configured
+        ? 'Translations run on the server: '+active.map(describe).join(' \u2192 ')
+        : 'No translation provider is configured on the server yet.';
+      if(s.server&&!s.editable)aiHint.textContent='The server administrator sets the providers in the add-on options.';
+      else if(!s.editable)aiHint.textContent='Only a profile owner can change the translation providers.';
+      const k=kinds.find(x=>x.id===kind.value)||kinds[0];
+      if(k){kind.value=k.id;if(!model.value)model.value=k.model||''}
+      drawProviders();
     }).catch(()=>{aiStatus.textContent='Server translation is unavailable.'});
   }
   loadAi();

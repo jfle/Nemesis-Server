@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestContext, seedAccount } from './helpers.js';
+import { loadMigrations, applyMigrations } from '../src/db/migrate.js';
+import { SqliteDatabase } from '../src/db/sqlite.js';
+import { createTestContext, memberAccount, migrationsDir, seedAccount } from './helpers.js';
 
 const json = (headers: Record<string, string>) => ({ ...headers, 'content-type': 'application/json' });
 
@@ -14,32 +16,15 @@ test('one DeepSeek key in the server settings serves every profile and never rea
       const summary = await (await ctx.app.request('/api/ai', { headers: account.headers })).json() as any;
       assert.equal(summary.configured, true);
       assert.equal(summary.server, true);
+      assert.equal(summary.editable, true);
       const server = summary.providers.find((p: any) => p.source === 'server');
       assert.equal(server.id, 'deepseek');
       assert.equal(server.kind, 'deepseek');
       assert.equal(server.model, 'deepseek-flash');
       assert.equal(server.hasKey, true);
-      assert.equal(server.keyTail, '');
+      assert.equal(server.keyTail, undefined);
       assert.doesNotMatch(JSON.stringify(summary), /sk-server-secret/);
     }
-
-    // Paired players fetch the provider once, so the key is not typed per device.
-    const config = await (await ctx.app.request('/api/ai/config', { headers: first.headers })).json() as any;
-    const shared = config.providers.find((p: any) => p.source === 'server');
-    assert.equal(shared.key, 'sk-server-secret');
-    assert.equal(shared.kind, 'deepseek');
-    assert.equal(shared.model, 'deepseek-flash');
-
-    // A profile can still keep providers of its own; that does not remove the server one.
-    const put = await ctx.app.request('/api/ai', {
-      method: 'PUT', headers: json(first.headers),
-      body: JSON.stringify({ providers: [{ id: 'openai', key: 'sk-profile-key' }] }),
-    });
-    assert.equal(put.status, 200);
-    const after = await put.json() as any;
-    assert.equal(after.providers.filter((p: any) => p.source === 'server').length, 1);
-    assert.equal(after.providers.filter((p: any) => p.source === 'profile').length, 1);
-    assert.doesNotMatch(JSON.stringify(after), /sk-server-secret/);
 
     // Translation runs from the server: the provider sees the server key, the client never does.
     const seen: Array<{ url: string; init: RequestInit }> = [];
@@ -59,6 +44,22 @@ test('one DeepSeek key in the server settings serves every profile and never rea
     assert.equal(headers.Authorization, 'Bearer sk-server-secret');
     const body = JSON.parse(String(seen[0].init.body));
     assert.deepEqual(body.thinking, { type: 'disabled' });
+
+    // A profile can still keep providers of its own; that does not remove the server one.
+    const put = await ctx.app.request('/api/ai', {
+      method: 'PUT', headers: json(first.headers),
+      body: JSON.stringify({ providers: [{ id: 'openai', key: 'sk-profile-key' }] }),
+    });
+    assert.equal(put.status, 200);
+    const after = await put.json() as any;
+    assert.equal(after.providers.filter((p: any) => p.source === 'server').length, 1);
+    assert.equal(after.providers.filter((p: any) => p.source === 'profile').length, 1);
+    assert.doesNotMatch(JSON.stringify(after), /sk-server-secret|sk-profile-key/);
+
+    // Paired players translate through the server now; the old key download endpoint is gone.
+    const legacy = await ctx.app.request('/api/ai/config', { headers: first.headers });
+    assert.equal(legacy.status, 410);
+    assert.doesNotMatch(await legacy.text(), /sk-server-secret|sk-profile-key/);
   } finally {
     await ctx.close();
   }
@@ -71,6 +72,7 @@ test('without a server key, translation reports that nothing is configured', asy
     const summary = await (await ctx.app.request('/api/ai', { headers: account.headers })).json() as any;
     assert.equal(summary.configured, false);
     assert.equal(summary.server, false);
+    assert.equal(summary.editable, true);
     assert.deepEqual(summary.providers, []);
     const response = await ctx.app.request('/api/ai/translate', {
       method: 'POST', headers: json(account.headers),
@@ -79,5 +81,104 @@ test('without a server key, translation reports that nothing is configured', asy
     assert.equal(response.status, 400);
   } finally {
     await ctx.close();
+  }
+});
+
+test('TRANSLATION_PROVIDERS fixes the provider order for every client', async (t) => {
+  const providers = JSON.stringify([
+    { id: 'openai', key: 'sk-first', model: 'gpt-flex' },
+    { id: 'deepseek', key: 'sk-second', model: 'deepseek-flash' },
+  ]);
+  const ctx = await createTestContext({ config: { translationProviders: providers } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const summary = await (await ctx.app.request('/api/ai', { headers: account.headers })).json() as any;
+    assert.equal(summary.server, true);
+    assert.equal(summary.editable, false);
+    assert.deepEqual(summary.providers.map((p: any) => p.id), ['openai', 'deepseek']);
+    assert.deepEqual(summary.providers.map((p: any) => p.source), ['server', 'server']);
+    assert.doesNotMatch(JSON.stringify(summary), /sk-first|sk-second/);
+
+    // The profile owner cannot replace a list the administrator fixed.
+    const put = await ctx.app.request('/api/ai', {
+      method: 'PUT', headers: json(account.headers),
+      body: JSON.stringify({ providers: [{ id: 'gemini', key: 'sk-other' }] }),
+    });
+    assert.equal(put.status, 400);
+
+    const seen: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      seen.push(url);
+      if (seen.length === 1) return Response.json({ error: { message: 'temporary' } }, { status: 503 });
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ lines: ['Good evening translated'] }) } }] });
+    });
+    const response = await ctx.app.request('/api/ai/translate', {
+      method: 'POST', headers: json(account.headers),
+      body: JSON.stringify({ lines: ['Good evening'], language: 'Greek' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { lines: ['Good evening translated'] });
+    assert.deepEqual(seen, ['https://api.openai.com/v1/chat/completions', 'https://api.deepseek.com/v1/chat/completions']);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('only a profile owner can change the translation providers', async () => {
+  const ctx = await createTestContext();
+  try {
+    const owner = await seedAccount(ctx.services, ctx.config, { subject: 'owner-sub' });
+    const guest = await seedAccount(ctx.services, ctx.config, { subject: 'guest-sub', email: 'guest@example.com' });
+    const invite = await ctx.app.request(`/api/profiles/${owner.profileId}/invites`, {
+      method: 'POST', headers: json(owner.headers), body: JSON.stringify({ role: 'member' }),
+    });
+    assert.equal(invite.status, 201);
+    const code = (await invite.json() as any).code;
+    const join = await ctx.app.request('/api/profiles/join', {
+      method: 'POST', headers: json(guest.headers), body: JSON.stringify({ code }),
+    });
+    assert.equal(join.status, 201);
+    const memberHeaders = await memberAccount(ctx.services, ctx.config, owner.profileId, 'guest-sub');
+
+    const summary = await (await ctx.app.request('/api/ai', { headers: memberHeaders })).json() as any;
+    assert.equal(summary.editable, false);
+
+    const put = await ctx.app.request('/api/ai', {
+      method: 'PUT', headers: json(memberHeaders),
+      body: JSON.stringify({ providers: [{ id: 'openai', key: 'sk-guest' }] }),
+    });
+    assert.equal(put.status, 403);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('stored profile providers move out of the settings clients can read', async () => {
+  const db = new SqliteDatabase({ filename: ':memory:', memory: true });
+  try {
+    const migrations = loadMigrations(migrationsDir);
+    await applyMigrations(db, migrations.filter((m) => m.id < '0007'));
+    const now = new Date().toISOString();
+    await db.execute(
+      'INSERT INTO profiles (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)',
+      ['prf_legacy', 'Legacy', now, now],
+    );
+    await db.execute(
+      'INSERT INTO profile_settings (profile_id, settings, updated_at) VALUES (?, ?, ?)',
+      ['prf_legacy', JSON.stringify({ theme: 'dark', ai: [{ id: 'openai', kind: 'openai', key: 'sk-old', model: 'gpt', baseUrl: 'https://api.openai.com/v1' }] }), now],
+    );
+
+    await applyMigrations(db, migrations.filter((m) => m.id === '0007_profile_translation.sql'));
+
+    const moved = await db.queryOne<{ providers: string }>(
+      'SELECT providers FROM profile_translation WHERE profile_id = ?', ['prf_legacy'],
+    );
+    assert.deepEqual(JSON.parse(moved?.providers ?? '[]').map((p: any) => p.id), ['openai']);
+    const settings = await db.queryOne<{ settings: string }>(
+      'SELECT settings FROM profile_settings WHERE profile_id = ?', ['prf_legacy'],
+    );
+    assert.deepEqual(JSON.parse(settings!.settings), { theme: 'dark' });
+  } finally {
+    await db.close();
   }
 });

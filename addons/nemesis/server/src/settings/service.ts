@@ -4,6 +4,11 @@ import { nowIso } from '../util/time.js';
 
 export type ProfileSettings = Record<string, unknown>;
 
+function clientSettings(settings: ProfileSettings): ProfileSettings {
+  const { ai: _serverTranslation, ...client } = settings;
+  return client;
+}
+
 interface SettingsRow {
   settings: string;
   updated_at: string;
@@ -35,13 +40,14 @@ export class SettingsService {
     if (!row) return { settings: {}, updatedAt: null };
     try {
       const parsed: unknown = JSON.parse(row.settings);
-      return { settings: isRecord(parsed) ? parsed : {}, updatedAt: row.updated_at };
+      return { settings: isRecord(parsed) ? clientSettings(parsed) : {}, updatedAt: row.updated_at };
     } catch {
       return { settings: {}, updatedAt: row.updated_at };
     }
   }
 
   async put(profileId: string, settings: ProfileSettings): Promise<{ settings: ProfileSettings; updatedAt: string }> {
+    settings = clientSettings(settings);
     const serialised = JSON.stringify(settings);
     if (new TextEncoder().encode(serialised).length > MAX_SETTINGS_BYTES) {
       throw badRequest(`settings must be at most ${MAX_SETTINGS_BYTES} bytes`);

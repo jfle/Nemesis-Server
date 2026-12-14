@@ -209,6 +209,7 @@ try {
   setFromOption('TMDB_READ_TOKEN', options.tmdb_read_token);
   setFromOption('AIOSTREAMS_URL', options.aiostreams_url);
   setFromOption('DEEPSEEK_API_KEY', options.deepseek_api_key);
+  setFromOption('TRANSLATION_PROVIDERS', options.translation_providers);
   setFromOption('PUBLIC_BASE_URL', options.public_base_url);
 
   // Ask Supervisor about this add-on and the host, so a fresh install needs

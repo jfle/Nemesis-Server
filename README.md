@@ -66,9 +66,9 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   skipping with Undo. It streams through your AIOStreams link, set in the
   add-on's `aiostreams_url` option.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
-  in the add-on's `deepseek_api_key` option; the browser player translates
-  through the server and paired AtlasMedia players fetch it once, so no device
-  needs its own key.
+  in the add-on's `deepseek_api_key` option, or list providers in
+  `translation_providers` to fix their order. Every client translates
+  through the server, so no device stores or sends a provider key.
 
 ### Cinema mode built in
 - With the Mosquitto broker add-on running, every AtlasMedia player gets
