@@ -208,7 +208,7 @@ const DEVICE_JS = `
   }
 
   // HA ingress sessions are already authenticated by Home Assistant:
-  // exchange that identity for a Nemesis session without showing a form.
+  // exchange that identity for a AtlasMedia session without showing a form.
   async function tryIngressBootstrap() {
     if (state.token) return false;
     try {
@@ -228,7 +228,7 @@ const DEVICE_JS = `
 
   function pageShell(title, lead, content) {
     return el('main', { class: 'wrap' }, el('section', { class: 'card' },
-      el('div', { class: 'brand' }, el('strong', { text: 'Nemesis' })),
+      el('div', { class: 'brand' }, el('strong', { text: 'AtlasMedia' })),
       el('h1', { text: title }), el('p', { class: 'lead', text: lead }), content));
   }
   function errorHost() { return el('div', { role: 'alert' }); }
@@ -386,7 +386,7 @@ const DEVICE_JS = `
           el('strong', { text: profile.name || 'your profile' }),
           '.'),
         el('p', { class: 'muted', text: 'Return to your TV — it will continue automatically.' }),
-        el('p', null, el('a', { href: API_PREFIX + '/' }, 'Open the Nemesis console')))
+        el('p', null, el('a', { href: API_PREFIX + '/' }, 'Open the AtlasMedia console')))
     ]));
   }
 
@@ -420,7 +420,7 @@ export function renderDevicePage(options: { devLogin: boolean }): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Nemesis — Approve device pairing</title>
+<title>AtlasMedia — Approve device pairing</title>
 <link rel="icon" href="data:,">
 <style>${DEVICE_CSS}</style>
 </head>

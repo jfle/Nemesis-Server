@@ -18,8 +18,8 @@ function buildIcs(events: ReleaseEvent[], generatedAt: string): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Nemesis Server//Episode Calendar//EN',
-    'X-WR-CALNAME:Nemesis Upcoming Episodes',
+    'PRODID:-//AtlasMedia Server//Episode Calendar//EN',
+    'X-WR-CALNAME:AtlasMedia Upcoming Episodes',
   ];
   for (const event of events) {
     const uid = `${event.seriesTmdbId}-${event.season}-${event.episode}`.replace(/[^A-Za-z0-9_-]/g, '-') + '@nemesis-server';

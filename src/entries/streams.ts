@@ -33,7 +33,7 @@ async function request(raw:string,range?:string,depth=0):Promise<IncomingMessage
   if(ipaddr.process(address).range()!=='unicast')throw Error();
   const r=await new Promise<IncomingMessage>((resolve,reject)=>{
     const req=get(u,{agent:false,family:4,lookup:(_h,_o,cb)=>cb(null,address,4),
-      headers:{'user-agent':'Mozilla/5.0 Nemesis/1.0',...(range?{range}:{})}},resolve);
+      headers:{'user-agent':'Mozilla/5.0 AtlasMedia/1.0',...(range?{range}:{})}},resolve);
     req.setTimeout(18000,()=>req.destroy(Error()));req.on('error',reject);
   });
   if(r.headers.location&&[301,302,303,307,308].includes(r.statusCode!)){
@@ -164,7 +164,7 @@ export function registerStreams(app:App){
     if(!id||!/^tt\d+$/.test(id))return c.json({error:{message:'No IMDb match for this title.'}},404);
     const key=type==='series'?id+':'+season+':'+episode:id;
     const providers=streamSource();
-    if(!providers.length)return c.json({error:{message:'Add your AIOStreams link in the Nemesis add-on settings to play in the browser.'}},503);
+    if(!providers.length)return c.json({error:{message:'Add your AIOStreams link in the AtlasMedia add-on settings to play in the browser.'}},503);
     const addr=server.address();if(!addr||typeof addr==='string')throw Error();
     if(probe){
       const available=async (target:string)=>{

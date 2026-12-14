@@ -4,7 +4,7 @@
  *
  * Supervisor parses each app's config.yaml when it builds its store and silently
  * skips any app it cannot read or validate. That is how a single bad key turned
- * into "App Nemesis Server has been removed from the repository it was installed
+ * into "App AtlasMedia Server has been removed from the repository it was installed
  * from": the app kept running, but it disappeared from the store and stopped
  * getting updates.
  *

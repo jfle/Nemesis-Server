@@ -1,6 +1,6 @@
 """One paired player's live state, shared by the media player and its sensors.
 
-The player keeps a WebSocket open to Nemesis Server on the home network. Home
+The player keeps a WebSocket open to AtlasMedia Server on the home network. Home
 Assistant talks to the server over a local socket, so neither a broker nor a
 token on the TV is needed. This object owns that socket: it reconnects, keeps
 the last state, and notifies every entity that displays it.
@@ -48,7 +48,7 @@ class NemesisConnection:
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
-        self._task = self.hass.async_create_background_task(self._listen(), "Nemesis control " + self.player)
+        self._task = self.hass.async_create_background_task(self._listen(), "AtlasMedia control " + self.player)
 
     def stop(self) -> None:
         if self._task is not None:
@@ -72,7 +72,7 @@ class NemesisConnection:
             try:
                 listener()
             except Exception:  # noqa: BLE001 - one entity must not stop the others
-                _LOGGER.exception("Nemesis listener failed for %s", self.player)
+                _LOGGER.exception("AtlasMedia listener failed for %s", self.player)
 
     def _set_online(self, online: bool) -> None:
         if self.online == online:
@@ -110,7 +110,7 @@ class NemesisConnection:
                         self._set_online(False)
                     self.notify()
             except (OSError, ValueError, TypeError) as err:
-                _LOGGER.debug("Nemesis control reconnecting for %s: %s", self.player, err)
+                _LOGGER.debug("AtlasMedia control reconnecting for %s: %s", self.player, err)
             finally:
                 if self._writer is not None:
                     self._writer.close()
@@ -122,15 +122,15 @@ class NemesisConnection:
     # ------------------------------------------------------------------ commands
     async def command(self, command: str, **data: Any) -> None:
         if not self.online:
-            raise HomeAssistantError("The Nemesis player is offline")
+            raise HomeAssistantError("The AtlasMedia player is offline")
         writer = self._writer
         if writer is None or writer.is_closing():
-            raise HomeAssistantError("Nemesis Server is reconnecting")
+            raise HomeAssistantError("AtlasMedia Server is reconnecting")
         try:
             writer.write((json.dumps({"command": command, **data}) + "\n").encode())
             await writer.drain()
         except OSError as err:
-            raise HomeAssistantError("Nemesis Server disconnected") from err
+            raise HomeAssistantError("AtlasMedia Server disconnected") from err
 
     def resolve(self, payload: dict[str, Any]) -> None:
         nonce = payload.get("request")
@@ -148,7 +148,7 @@ class NemesisConnection:
             async with asyncio.timeout(timeout):
                 return await future
         except TimeoutError as err:
-            raise HomeAssistantError("Nemesis did not respond. Open the player and try again.") from err
+            raise HomeAssistantError("AtlasMedia did not respond. Open the player and try again.") from err
         finally:
             self._browse.pop(request, None)
 

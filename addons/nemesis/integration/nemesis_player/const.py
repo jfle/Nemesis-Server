@@ -1,4 +1,4 @@
-"""Constants of the Nemesis Player integration."""
+"""Constants of the AtlasMedia Player integration."""
 
 import re
 

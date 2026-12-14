@@ -1,6 +1,6 @@
-# Nemesis Server: developer guide
+# AtlasMedia Server: developer guide
 
-Backend for the Nemesis media player: shared profiles, libraries, viewing
+Backend for the AtlasMedia media player: shared profiles, libraries, viewing
 history, ratings, favorites and lists, plus a one-way import of an existing Stremio library.
 
 Installing and using it: see the [README](../README.md) and [INSTALL.md](../INSTALL.md).
@@ -86,16 +86,16 @@ answers `404`; browser sign-in then happens through Home Assistant ingress
 (below), or by pasting an access token from an existing paired session.
 
 When served through **Home Assistant ingress** (the add-on sidebar panel, or
-the Nabu Casa remote-UI URL), no Nemesis login is needed at all: Supervisor
+the Nabu Casa remote-UI URL), no AtlasMedia login is needed at all: Supervisor
 has already authenticated your HA user and forwards their identity in
 `X-Remote-User-*` headers, which the server only trusts from the Supervisor
 proxy address (`172.30.32.2`). The console and `/device` silently exchange
-that identity for a normal Nemesis session (subject `ha:<user-id>`; first
+that identity for a normal AtlasMedia session (subject `ha:<user-id>`; first
 sign-in provisions the account and default profile), so pairing approval is
 one tap for anyone already logged into HA, on any device, from anywhere.
 Direct-port access never trusts those headers and keeps dev/token
 sign-in. The add-on sets `panel_admin: false` so family HA users can use the
-panel; Nemesis owner/member roles still gate sensitive actions.
+panel; AtlasMedia owner/member roles still gate sensitive actions.
 
 The console covers:
 
@@ -189,7 +189,7 @@ device pairing approval with a minted session.
 
 ## Authentication
 
-There is no password auth and no external identity provider. Nemesis sessions
+There is no password auth and no external identity provider. AtlasMedia sessions
 are minted three ways — identical token format and profile scoping after that:
 
 - **Home Assistant ingress** (add-on deployments): `POST /api/auth/ingress`
@@ -458,7 +458,7 @@ address and one client can exhaust the budget for everyone.
 
 The server also ships as a Home Assistant add-on (source in
 [`addons/nemesis/`](../addons/nemesis/)): add this repository in the add-on
-store (see [INSTALL.md](../INSTALL.md)) and install **Nemesis Server**. It runs on port 8787 (direct LAN access and/or the HA sidebar via
+store (see [INSTALL.md](../INSTALL.md)) and install **AtlasMedia Server**. It runs on port 8787 (direct LAN access and/or the HA sidebar via
 ingress), persists its database and generated token secret in the add-on's
 `/data`, and maps the add-on options (`tmdb_read_token`,
 `public_base_url`, …) to server configuration. Migrating an existing Node

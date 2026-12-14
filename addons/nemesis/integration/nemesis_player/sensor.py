@@ -1,4 +1,4 @@
-"""Sensors of a paired Nemesis player, fed by the native connection."""
+"""Sensors of a paired AtlasMedia player, fed by the native connection."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ SENSORS: tuple[dict[str, Any], ...] = (
     dict(key="foreground", label="Foreground app", prefix="", entity_id="{slug}_foreground_app", value=_detail("foreground")),
     dict(key="activity", label="Last remote or touch activity", prefix="", entity_id="{slug}_last_remote_or_touch_activity",
          value=lambda c: _timestamp(c.details.get("activity")), device_class=SensorDeviceClass.TIMESTAMP),
-    # Detail sensors previously published by the Nemesis Server add-on.
+    # Detail sensors previously published by the AtlasMedia Server add-on.
     dict(key="session", label="Playback session", entity_id="{slug}_nemesis_session", icon="mdi:play-box-outline", value=lambda c: c.playback),
     dict(key="media_type", label="Media type", entity_id="{slug}_nemesis_media_type", icon="mdi:movie", value=_detail("media_type")),
     dict(key="imdb_id", label="IMDb ID", entity_id="{slug}_nemesis_imdb_id", icon="mdi:identifier", value=_detail("imdb_id")),

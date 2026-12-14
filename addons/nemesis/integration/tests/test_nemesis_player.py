@@ -1,4 +1,4 @@
-"""Tests for the Nemesis Player integration (pytest-homeassistant-custom-component).
+"""Tests for the AtlasMedia Player integration (pytest-homeassistant-custom-component).
 
 Run from addons/nemesis/integration:  pytest tests
 """

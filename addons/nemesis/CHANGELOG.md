@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+**Nemesis Server is now AtlasMedia Server**, with a new logo of the Titan Atlas carrying the sky. The add-on, its sidebar panel, the browser player, the console and the Home Assistant integration (now "AtlasMedia Player") use the new name and icon.
+
+This is an in-place update. The add-on slug, the `nemesis_player` integration, entity ids, events and stored data stay the same, so automations and dashboards keep working and paired players stay paired.
+
 ## 1.8.2
 
 Console > Sensors displays the Home Assistant sensor and binary sensor states for each player, with searchable, copyable entity IDs. Devices without a registered integration show direct readings instead.
@@ -22,17 +28,17 @@ No settings, data or entity IDs change. If your app is already installed, reload
 
 ## 1.7.0
 
-Home Assistant no longer needs an MQTT broker. The Nemesis Player integration 3.0 creates the media player, sensors and poster from the paired server connection and keeps the existing entity IDs, so cinema automations keep working.
+Home Assistant no longer needs an MQTT broker. The AtlasMedia Player integration 3.0 creates the media player, sensors and poster from the paired server connection and keeps the existing entity IDs, so cinema automations keep working.
 
-Subtitle translation is configured once on the server (`deepseek_api_key`, or Save on server in the web player). The browser player translates through the server, and Nemesis Player 6.6 reads the same providers.
+Subtitle translation is configured once on the server (`deepseek_api_key`, or Save on server in the web player). The browser player translates through the server, and AtlasMedia Player 6.6 reads the same providers.
 
 ## 1.6.1
 
-**One DeepSeek key for every screen.** Set `deepseek_api_key` under the app's configuration once. The browser player translates through the server, and paired Nemesis players fetch the key once, so no device needs its own. The key never reaches the browser page.
+**One DeepSeek key for every screen.** Set `deepseek_api_key` under the app's configuration once. The browser player translates through the server, and paired AtlasMedia players fetch the key once, so no device needs its own. The key never reaches the browser page.
 
 ## 1.6.0
 
-Nemesis Player 6.5 connects to the server on the home network for Home Assistant browsing, commands and status. Restart Core once to load integration 2.2.0. Existing devices retain their entity IDs. MQTT stays optional for sensors and older players.
+AtlasMedia Player 6.5 connects to the server on the home network for Home Assistant browsing, commands and status. Restart Core once to load integration 2.2.0. Existing devices retain their entity IDs. MQTT stays optional for sensors and older players.
 
 ## 1.5.1
 
@@ -40,7 +46,7 @@ Keep the Home Assistant media browser subscribed while players are connected so 
 
 ## 1.5.0
 
-Set AIOStreams once in the Home Assistant app settings for web playback and paired Android players. Open /web-player for Library, Discover and local media. Restart Home Assistant Core after updating the integration to browse titles and episodes on Nemesis Player 6.4 devices.
+Set AIOStreams once in the Home Assistant app settings for web playback and paired Android players. Open /web-player for Library, Discover and local media. Restart Home Assistant Core after updating the integration to browse titles and episodes on AtlasMedia Player 6.4 devices.
 
 ## 1.4.1
 
@@ -48,21 +54,21 @@ Set AIOStreams once in the Home Assistant app settings for web playback and pair
 
 ## 1.4.0
 
-- **Nemesis players as media players in Home Assistant.** The add-on installs the Nemesis Player integration (restart Home Assistant once). Every player then shows up under **Discovered**: add it and control it from Home Assistant with play, pause, stop, seek, next episode, volume, mute and play a title, with the title, episode, poster and position on the media player. The media player sits on the player's MQTT device with its sensors.
+- **AtlasMedia players as media players in Home Assistant.** The add-on installs the AtlasMedia Player integration (restart Home Assistant once). Every player then shows up under **Discovered**: add it and control it from Home Assistant with play, pause, stop, seek, next episode, volume, mute and play a title, with the title, episode, poster and position on the media player. The media player sits on the player's MQTT device with its sensors.
 - Paired players on the home network get the MQTT broker login from the server, so they need no broker settings (needs a player release that includes it).
 - Players set up by hand with the earlier local integration keep their media player and entity id; it now follows the player over MQTT.
 - New option `home_assistant_integration` (on by default). The add-on needs write access to the Home Assistant configuration folder for this.
 
 ## 1.3.0
 
-- The Nemesis panel in Home Assistant now opens the **Nemesis Player** for the browser: Home (continue watching, recently added, trending), Discover, Search and Library, title pages with seasons, episodes and watched marks, add to or remove from your library, and playback.
+- The AtlasMedia panel in Home Assistant now opens the **AtlasMedia Player** for the browser: Home (continue watching, recently added, trending), Discover, Search and Library, title pages with seasons, episodes and watched marks, add to or remove from your library, and playback.
 - Dashboard buttons can open the player straight on Discover, Search or Library (`/hassio/ingress/<slug>/discover` and so on). See **Dashboard buttons** in the documentation.
 - Browser playback streams through one AIOStreams link, set in the new `aiostreams_url` option. The old private provider list (`/data/web-providers.json`) is no longer read.
 - The admin console moved to **Console** in the player's menu (`/console`). TV pairing requests show on the player's Home page, with an Approve button.
 
 ## 1.2.8
 
-- Install guides now name the player's settings page as it appears: **Settings › Nemesis Server & stream source**.
+- Install guides now name the player's settings page as it appears: **Settings › AtlasMedia Server & stream source**.
 
 ## 1.2.7
 
@@ -71,11 +77,11 @@ Set AIOStreams once in the Home Assistant app settings for web playback and pair
 
 ## 1.2.6
 
-- The Nemesis panel and the pairing page no longer show a sign-in page or a 401 after the profile they were signed in to is deleted or their session expires: they sign in again through Home Assistant on their own.
+- The AtlasMedia panel and the pairing page no longer show a sign-in page or a 401 after the profile they were signed in to is deleted or their session expires: they sign in again through Home Assistant on their own.
 
 ## 1.2.5
 
-- Player sensors in Home Assistant: when the Mosquitto broker add-on runs, the add-on adds **Playback active**, **Playing**, **Paused**, **Buffering**, **Player connected** and **Playback session** to each Nemesis player's MQTT device, ready for cinema-mode automations. Broker credentials come from Supervisor; nothing to configure.
+- Player sensors in Home Assistant: when the Mosquitto broker add-on runs, the add-on adds **Playback active**, **Playing**, **Paused**, **Buffering**, **Player connected** and **Playback session** to each AtlasMedia player's MQTT device, ready for cinema-mode automations. Broker credentials come from Supervisor; nothing to configure.
 - Detail sensors (media type, IMDb ID, season, episode, position, duration, remaining, progress, resolution, source, engine) appear as soon as a player reports them and stay unavailable until then.
 
 ## 1.2.4

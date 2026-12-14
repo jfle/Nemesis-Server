@@ -1,7 +1,7 @@
-# Nemesis Server (Home Assistant add-on)
+# AtlasMedia Server (Home Assistant add-on)
 
 Profile, library, viewing-history and ratings server for the
-[Nemesis player](https://github.com/jfle/Nemesis), with a browser player in
+[AtlasMedia player](https://github.com/jfle/Nemesis), with a browser player in
 the Home Assistant sidebar (Discover, Search, Library and playback) and an
 admin console for profiles, library items and pairing. Runs as a local
 Home Assistant add-on — no cloud account needed.
@@ -11,21 +11,21 @@ Home Assistant add-on — no cloud account needed.
 1. In Home Assistant open **Settings → Add-ons → Add-on Store**, then
    **⋮ → Repositories**, add `https://github.com/jfle/Nemesis-Server`
    and close the dialog.
-2. Find **Nemesis Server** in the store (refresh the page if it does not
+2. Find **AtlasMedia Server** in the store (refresh the page if it does not
    show yet) and click **Install**. Home Assistant builds the add-on on
    your machine; the first build takes a few minutes on a Raspberry Pi.
 3. Press **Start**. No options are required: the add-on generates its
    token secret, finds this host's home network address and points TV
    pairing at its own Home Assistant panel.
-4. Open **Nemesis** in the Home Assistant sidebar. The first visit
-   creates your Nemesis account and default profile from your Home
+4. Open **AtlasMedia** in the Home Assistant sidebar. The first visit
+   creates your AtlasMedia account and default profile from your Home
    Assistant user.
-5. Install the Nemesis player APK on the TV (see the player's
+5. Install the AtlasMedia player APK on the TV (see the player's
    [releases](https://github.com/jfle/Nemesis/releases/latest)), open
-   **Settings → Nemesis Server & stream source**, enter this Home Assistant host's address
+   **Settings → AtlasMedia Server & stream source**, enter this Home Assistant host's address
    (for example `192.168.1.10`, port 8787 is added for you) and pair:
    scan the QR code with a phone signed in to Home Assistant, or open the
-   **Nemesis** panel, which lists the waiting TV, and approve it.
+   **AtlasMedia** panel, which lists the waiting TV, and approve it.
 
 Updates appear in the Add-on Store like any other add-on. Your
 database and token secret live in the add-on's `/data` and are kept.
@@ -35,15 +35,15 @@ database and token secret live in the add-on's `/data` and are kept.
 | Option | Purpose |
 | --- | --- |
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the player, console and library. Needed for Discover and Search. |
-| `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the Nemesis player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
-| `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired Nemesis player. No device needs its own key: the browser player never sees it and paired players fetch it once. |
+| `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the AtlasMedia player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
+| `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired AtlasMedia player. No device needs its own key: the browser player never sees it and paired players fetch it once. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
 | `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
 | `pairing_url` | Optional. The page a TV's pairing QR code opens. Leave empty: it opens this add-on's Home Assistant panel (through Nabu Casa when set, otherwise on the home network), which signs the phone in and lists the waiting TV. |
 | `allow_insecure_config` | Start even when recommended settings are missing. For local testing only. |
 | `console_enabled` | Serve the browser player at `/` (the sidebar panel) and the admin console at `/console`. Turn off to expose only the API. |
-| `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps Nemesis on the home network. |
+| `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps AtlasMedia on the home network. |
 | `public_port` | External port players use from outside; your router forwards it to Home Assistant's port `8788`. Default `8788`. |
 | `ssl_certfile` / `ssl_keyfile` | Certificate and key in `/ssl` (Let's Encrypt / DuckDNS add-ons write `fullchain.pem` / `privkey.pem`). If they are missing, a self-signed certificate is generated once in `/data/tls` and players pin it. |
 
@@ -53,8 +53,8 @@ Defaults on first start: port `8787`, database at
 ## Accessing it
 
 - **Direct:** `http://<homeassistant-ip>:8787` — this is also the
-  URL the Nemesis player / TV pairing flow uses (`public_base_url`).
-- **Home Assistant sidebar:** the *Nemesis* panel appears in the
+  URL the AtlasMedia player / TV pairing flow uses (`public_base_url`).
+- **Home Assistant sidebar:** the *AtlasMedia* panel appears in the
   sidebar after install (Ingress) and signs you in automatically.
   Pairing links and QR codes use the public base URL: with
   `nabu_casa_url` set (recommended) they route through Nabu Casa and
@@ -64,14 +64,14 @@ Defaults on first start: port `8787`, database at
   you in automatically as your Home Assistant user — Supervisor has
   already authenticated you and forwards your identity in trusted
   headers (only accepted from the Supervisor proxy at `172.30.32.2`).
-  First ingress sign-in provisions your Nemesis account and default
+  First ingress sign-in provisions your AtlasMedia account and default
   profile. The panel is visible to all HA users (`panel_admin: false`);
-  Nemesis owner/member roles still gate sensitive actions. Direct-port
+  AtlasMedia owner/member roles still gate sensitive actions. Direct-port
   access keeps the normal dev/token sign-in.
 
 ### Subtitle translation (AI)
 
-The browser player and Nemesis Player 6.6 translate subtitles through a
+The browser player and AtlasMedia Player 6.6 translate subtitles through a
 provider configured once on the server (**Web player → AI translation → Save
 on server**). The key is stored in the server's profile settings and never
 sent to the browser, which asks the server to translate. Paired players read
@@ -142,11 +142,11 @@ rebuilds; only the image contents change.
 - **No sign-in prompt over the direct port:** by design — browser
   sign-in happens through Home Assistant ingress (sidebar panel),
   which authenticates you as your HA user automatically. The direct
-  port expects a Nemesis access token (console dev login on a local
+  port expects a AtlasMedia access token (console dev login on a local
   test instance, or a paired device's token).
 - **TV cannot pair:** the TV must reach this host on port `8787`
   (same network). If the QR code opens a page you cannot sign in to,
-  open the **Nemesis** panel in Home Assistant instead: it lists the
+  open the **AtlasMedia** panel in Home Assistant instead: it lists the
   waiting TV. The add-on log says which pairing link it chose; set
   `pairing_url` to override it.
 - **Console 404s:** usually means `console_enabled` is off, or you
@@ -154,8 +154,8 @@ rebuilds; only the image contents change.
 
 ## Browser player
 
-Select **Nemesis** in the Home Assistant sidebar. The panel opens the
-Nemesis Player for the browser, signed in as your Home Assistant user:
+Select **AtlasMedia** in the Home Assistant sidebar. The panel opens the
+AtlasMedia Player for the browser, signed in as your Home Assistant user:
 
 - **Home**: continue watching, titles recently added to your library, and
   trending and popular films and series.
@@ -202,7 +202,7 @@ columns: 4
 square: false
 cards:
   - type: button
-    name: Nemesis
+    name: AtlasMedia
     icon: mdi:play-box-outline
     tap_action:
       action: navigate
@@ -228,13 +228,13 @@ cards:
 ```
 
 The add-on's slug is the part after `/hassio/ingress/` in the address bar
-when the Nemesis panel is open (`local_nemesis` for a local install; an
+when the AtlasMedia panel is open (`local_nemesis` for a local install; an
 install from the add-on store uses a different prefix).
 
 ## Player sensors and cinema mode
 
-The Nemesis Player integration creates the sensors on each player's device
-(**Settings → Devices & services → Nemesis Player**). They follow the same
+The AtlasMedia Player integration creates the sensors on each player's device
+(**Settings → Devices & services → AtlasMedia Player**). They follow the same
 state the media player uses, delivered over the local socket, so no MQTT
 broker is involved.
 
@@ -251,14 +251,14 @@ broker is involved.
 
 ## Home Assistant media players
 
-Each Nemesis player can be a full media player in Home Assistant: play, pause,
+Each AtlasMedia player can be a full media player in Home Assistant: play, pause,
 stop, seek, next episode, volume and mute, the title and episode on screen with
 its poster, position and source, and **play a title** (`media_player.play_media`
 with an IMDb id such as `tt1219024`, or `tt1219024:1:2` for an episode).
 
-1. Enable the Nemesis Player integration in this app and restart Home Assistant Core after the install notification.
-2. Open Nemesis Player 6.5 or later on your home network and pair it with the server.
-3. In **Settings → Devices & services → Add integration → Nemesis Player**, select your player. Existing entries reconnect automatically.
+1. Enable the AtlasMedia Player integration in this app and restart Home Assistant Core after the install notification.
+2. Open AtlasMedia Player 6.5 or later on your home network and pair it with the server.
+3. In **Settings → Devices & services → Add integration → AtlasMedia Player**, select your player. Existing entries reconnect automatically.
 
 The media player and its sensors use the paired LAN WebSocket and a local socket shared with Core. Its transport attribute reads **native**. No broker, extra port or Home Assistant token is needed. Older clients that only speak MQTT can still be controlled, but nothing in this add-on requires a broker.
 

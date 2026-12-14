@@ -1,4 +1,4 @@
-# Cloudflare Workers + D1 deployment for the Nemesis server.
+# Cloudflare Workers + D1 deployment for the AtlasMedia server.
 #
 #   1. npx wrangler d1 create nemesis
 #   2. paste the returned database_id below

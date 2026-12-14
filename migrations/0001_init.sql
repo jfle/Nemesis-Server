@@ -1,4 +1,4 @@
--- Nemesis server — initial schema (SQLite and Cloudflare D1 compatible).
+-- AtlasMedia server — initial schema (SQLite and Cloudflare D1 compatible).
 --
 -- Design notes:
 --  * `viewing_events` is append-only and is the source of truth for watch

@@ -1,4 +1,4 @@
-"""Add Nemesis players: pick one of the players paired with Nemesis Server."""
+"""Add AtlasMedia players: pick one of the players paired with AtlasMedia Server."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _players(options: dict[str, str]) -> selector.SelectSelector:
 
 
 class NemesisFlow(ConfigFlow, domain=DOMAIN):
-    """One entry per Nemesis player."""
+    """One entry per AtlasMedia player."""
 
     VERSION = 2
 
@@ -42,7 +42,7 @@ class NemesisFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="confirm", description_placeholders={"name": self._name})
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Pick one of the players paired with Nemesis Server."""
+        """Pick one of the players paired with AtlasMedia Server."""
         configured = {entry.unique_id for entry in self._async_current_entries()}
         players = {key: name for key, name in (await active_players(self.hass)).items() if key not in configured}
         if not players:

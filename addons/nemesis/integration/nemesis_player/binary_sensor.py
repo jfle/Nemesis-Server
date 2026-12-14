@@ -1,4 +1,4 @@
-"""Binary sensors of a paired Nemesis player."""
+"""Binary sensors of a paired AtlasMedia player."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-name: Nemesis Server
-version: "1.8.2"
+name: AtlasMedia Server
+version: "1.9.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
-description: Profile, library, viewing-history and ratings server for the Nemesis player, with a browser player in the Home Assistant sidebar.
+description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.
 arch:
   - aarch64
   - amd64
@@ -18,7 +18,7 @@ ports_description:
 ingress: true
 ingress_port: 8787
 panel_icon: mdi:play-box-outline
-panel_title: Nemesis
+panel_title: AtlasMedia
 panel_admin: false
 map:
   # Read-write: the add-on keeps custom_components/nemesis_player up to date.
@@ -29,7 +29,7 @@ watchdog: http://[HOST]:8787/health
 # Reads the host's home network address and Home Assistant port (GET
 # /network/info, /core/info) so pairing links work without hand-entered URLs.
 hassio_api: true
-# Tells you when Home Assistant needs a restart to load the Nemesis integration.
+# Tells you when Home Assistant needs a restart to load the AtlasMedia integration.
 homeassistant_api: true
 options:
   tmdb_read_token: ""

@@ -1,6 +1,6 @@
-# Nemesis Server
+# AtlasMedia Server
 
-Your own home server for the [Nemesis Player](https://github.com/jfle/Nemesis).
+Your own home server for the [AtlasMedia Player](https://github.com/jfle/Nemesis).
 It keeps every profile's library, watch history, resume points, ratings,
 favorites and lists in one place on your Home Assistant machine, so every TV,
 tablet and browser in the house picks up where the last one stopped. No cloud
@@ -8,7 +8,7 @@ account, no subscription, and nothing leaves your network unless you turn on
 remote access.
 
 **Install:** add `https://github.com/jfle/Nemesis-Server` to the Home
-Assistant Add-on Store and install **Nemesis Server**. Step by step:
+Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
 [INSTALL.md](INSTALL.md).
 
 ## What you get
@@ -28,14 +28,14 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
 
 ### Pair a TV in seconds
 - The player shows a QR code and a short code. Scan it with a phone that is
-  signed in to Home Assistant, or open the **Nemesis** panel in Home
+  signed in to Home Assistant, or open the **AtlasMedia** panel in Home
   Assistant: the waiting TV is listed there, one tap approves it.
 - No passwords are typed on the TV and the server never sees your Home
   Assistant password. Each device gets its own session that you can sign out
   from the console.
 
 ### A player in the Home Assistant sidebar
-- The **Nemesis** panel opens a browser version of the player, signed in as
+- The **AtlasMedia** panel opens a browser version of the player, signed in as
   your Home Assistant user: **Home**, **Discover**, **Search** and
   **Library**, title pages with seasons and episodes, and playback through
   your AIOStreams link. Dashboard buttons can open it straight on Discover,
@@ -65,11 +65,11 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
   add-on's `aiostreams_url` option.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
   in the add-on's `deepseek_api_key` option; the browser player translates
-  through the server and paired Nemesis players fetch it once, so no device
+  through the server and paired AtlasMedia players fetch it once, so no device
   needs its own key.
 
 ### Cinema mode built in
-- With the Mosquitto broker add-on running, every Nemesis player gets
+- With the Mosquitto broker add-on running, every AtlasMedia player gets
   **Playback active**, **Playing**, **Paused**, **Buffering** and **Player
   connected** sensors in Home Assistant, plus a **Playback session** sensor
   with the title and progress. Dim the lights when a film starts and bring
@@ -89,13 +89,13 @@ Assistant Add-on Store and install **Nemesis Server**. Step by step:
 ### Bring your existing library
 - **Import** a Stremio library export from the console (dry run first) to
   bring over saved titles, watched episodes and progress. The import is
-  one-way; Nemesis does not connect to any Stremio account afterwards.
+  one-way; AtlasMedia does not connect to any Stremio account afterwards.
 
 ## Requirements
 
 - Home Assistant OS or Supervised (for the add-on) on a 64-bit ARM
   (aarch64) or x86-64 machine. A Raspberry Pi 4/5 or any mini PC works.
-- Nemesis Player 6.1 or later on Android TV, Google TV or an Android tablet.
+- AtlasMedia Player 6.1 or later on Android TV, Google TV or an Android tablet.
 - Optional: a free [TMDB](https://www.themoviedb.org/settings/api) read
   access token for posters, cast, episode details, the calendar and
   notifications.
@@ -125,7 +125,7 @@ is aimed at people comfortable with a terminal: see
 
 ## License
 
-Nemesis Server is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License version 3](LICENSE) or (at your option) any later version. It comes with no warranty. Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+AtlasMedia Server is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License version 3](LICENSE) or (at your option) any later version. It comes with no warranty. Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Credits
 
@@ -135,5 +135,5 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Metadat
 
 ## Legal
 
-Nemesis Server stores your library and viewing history. It does not host,
+AtlasMedia Server stores your library and viewing history. It does not host,
 index or provide any films, series or streams.

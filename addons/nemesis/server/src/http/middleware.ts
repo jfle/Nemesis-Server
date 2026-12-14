@@ -16,7 +16,7 @@ export function contextMiddleware(services: Services): MiddlewareHandler<AppEnv>
 }
 
 /**
- * Requires a Nemesis access token. Profile scoping comes from the token, never
+ * Requires a AtlasMedia access token. Profile scoping comes from the token, never
  * from a header or query parameter, so a client cannot address another
  * profile's data by guessing an id.
  */
