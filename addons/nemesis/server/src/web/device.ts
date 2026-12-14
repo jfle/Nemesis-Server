@@ -208,7 +208,7 @@ const DEVICE_JS = `
   }
 
   // HA ingress sessions are already authenticated by Home Assistant:
-  // exchange that identity for a AtlasMedia session without showing a form.
+  // exchange that identity for an AtlasMedia session without showing a form.
   async function tryIngressBootstrap() {
     if (state.token) return false;
     try {

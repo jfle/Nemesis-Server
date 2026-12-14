@@ -1,4 +1,4 @@
-"""A AtlasMedia player as a Home Assistant media player, fed by AtlasMedia Server."""
+"""An AtlasMedia player as a Home Assistant media player, fed by AtlasMedia Server."""
 
 from __future__ import annotations
 

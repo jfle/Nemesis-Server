@@ -142,7 +142,7 @@ rebuilds; only the image contents change.
 - **No sign-in prompt over the direct port:** by design — browser
   sign-in happens through Home Assistant ingress (sidebar panel),
   which authenticates you as your HA user automatically. The direct
-  port expects a AtlasMedia access token (console dev login on a local
+  port expects an AtlasMedia access token (console dev login on a local
   test instance, or a paired device's token).
 - **TV cannot pair:** the TV must reach this host on port `8787`
   (same network). If the QR code opens a page you cannot sign in to,

@@ -210,7 +210,7 @@ const APP_JS = String.raw`
       throw error;
     }
   }
-  // Home Assistant has already signed the user in: trade that for a AtlasMedia session.
+  // Home Assistant has already signed the user in: trade that for an AtlasMedia session.
   async function ingress(){
     try{
       var r=await fetch(apiUrl('/auth/ingress'),{method:'POST',headers:{'X-Nemesis-Ingress':'1'}});

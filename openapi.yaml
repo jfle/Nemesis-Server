@@ -6,7 +6,7 @@ info:
     Profile, library, viewing-history, rating, favorite and list API for the
     AtlasMedia media player.
 
-    All `/api/*` endpoints require a AtlasMedia access token:
+    All `/api/*` endpoints require an AtlasMedia access token:
     `Authorization: Bearer <accessToken>`.
 
     Errors always use `{ "error": { "code", "message", "details"? }, "requestId" }`.
@@ -283,7 +283,7 @@ paths:
   /api/auth/ingress:
     post:
       tags: [auth]
-      summary: Exchange a trusted HA ingress identity for a AtlasMedia session
+      summary: Exchange a trusted HA ingress identity for an AtlasMedia session
       description: |
         Only available when the request arrives via Home Assistant ingress
         from the Supervisor proxy (172.30.32.2) carrying `X-Remote-User-*`

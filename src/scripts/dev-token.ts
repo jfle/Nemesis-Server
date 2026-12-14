@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Mints a AtlasMedia session without a browser, for local testing only.
+ * Mints an AtlasMedia session without a browser, for local testing only.
  *
  * The normal login path needs an authenticated browser (Home Assistant ingress)
  * or an approved device pairing, neither of which a terminal can perform. This
@@ -39,7 +39,7 @@ interface ParsedArgs {
 function usage(): void {
   console.log(`Usage: npm run dev:token -- --sub <account-subject> [options]
 
-Mints a AtlasMedia session without a browser. Local development only.
+Mints an AtlasMedia session without a browser. Local development only.
 
 Options:
   --sub <id>       Stable account subject, e.g. dev:demo-user (required)
