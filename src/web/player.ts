@@ -7,7 +7,7 @@ function pairBrowser(){
   const start=button('Pair this browser',async()=>{
     start.disabled=true;
     try {
-      const p=await rawRequest('/auth/device/start',{auth:false,method:'POST',body:{deviceName:'Nemesis Web',platform:'web'}});
+      const p=await rawRequest('/auth/device/start',{auth:false,method:'POST',body:{deviceName:'AtlasMedia Web',platform:'web'}});
       panel.replaceChildren(el('strong',{text:p.userCode}),el('a',{href:p.verificationUriComplete,target:'_blank',rel:'noreferrer',text:'Approve on another signed-in device'}));
       while(panel.isConnected && Date.now()<Date.parse(p.expiresAt)){
         await new Promise(resolve=>setTimeout(resolve,1000*Math.max(3,p.interval)));
@@ -256,7 +256,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     const t=video.querySelector('track');
     if(t){t.remove();if(trackURL)URL.revokeObjectURL(trackURL)}
     let track=video._autoTrack;
-    if(!track)track=video._autoTrack=video.addTextTrack('subtitles','Nemesis');
+    if(!track)track=video._autoTrack=video.addTextTrack('subtitles','AtlasMedia');
     track.mode='showing';
     for(const cue of Array.from(track.cues||[]))track.removeCue(cue);
     for(const c of autoCues)if(c.end+delay>0)track.addCue(new VTTCue(Math.max(0,c.start+delay),c.end+delay,c.text));

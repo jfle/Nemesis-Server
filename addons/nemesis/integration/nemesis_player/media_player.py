@@ -1,4 +1,4 @@
-"""A Nemesis player as a Home Assistant media player, fed by Nemesis Server."""
+"""An AtlasMedia player as a Home Assistant media player, fed by AtlasMedia Server."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ VOLUME_COMMANDS = {"volume_set", "volume_up", "volume_down", "mute"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    """Create the media player for one paired Nemesis player."""
+    """Create the media player for one paired AtlasMedia player."""
     connection: NemesisConnection = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([NemesisPlayer(entry, connection)])
 
@@ -61,7 +61,7 @@ class NemesisPlayer(MediaPlayerEntity):
     _attr_should_poll = False
     _attr_icon = "mdi:play-box-outline"
     _attr_media_image_remotely_accessible = True
-    _attr_app_name = "Nemesis Player"
+    _attr_app_name = "AtlasMedia Player"
 
     def __init__(self, entry: ConfigEntry, connection: NemesisConnection) -> None:
         self._entry = entry
@@ -74,8 +74,8 @@ class NemesisPlayer(MediaPlayerEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._player)},
             name=self._attr_name,
-            manufacturer="Nemesis",
-            model="Nemesis Player",
+            manufacturer="AtlasMedia",
+            model="AtlasMedia Player",
         )
 
     async def async_added_to_hass(self) -> None:
@@ -271,12 +271,12 @@ class NemesisPlayer(MediaPlayerEntity):
                                media_content_id=key, title=title, can_play=False, can_expand=True, children=children)
 
         if folder == "root":
-            return directory("root", "Nemesis", [directory("library", "Library"), directory("discover", "Discover")])
+            return directory("root", "AtlasMedia", [directory("library", "Library"), directory("discover", "Discover")])
         if not re.fullmatch(r"(?:library|discover)(?:/[0-9]{1,6})?|series/tt[0-9]{1,10}(?:/[0-9]{1,4})?", folder):
-            raise ServiceValidationError("Unknown Nemesis folder")
+            raise ServiceValidationError("Unknown AtlasMedia folder")
         result = await self._conn.browse(folder)
         if result.get("error"):
-            raise HomeAssistantError("Nemesis could not load this folder. Check the player pairing.")
+            raise HomeAssistantError("AtlasMedia could not load this folder. Check the player pairing.")
         children = []
         for item in result.get("items", []):
             key, kind, title = item["id"], item["kind"], item["title"]

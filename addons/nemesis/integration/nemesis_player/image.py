@@ -1,4 +1,4 @@
-"""The current poster of a paired Nemesis player."""
+"""The current poster of a paired AtlasMedia player."""
 
 from __future__ import annotations
 

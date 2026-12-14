@@ -152,14 +152,14 @@ try {
 
   const playerPage = await fetch(`${baseUrl}/`);
   const playerHtml = await playerPage.text();
-  check('GET / serves the browser player', playerPage.status === 200 && playerHtml.includes('<title>Nemesis Player</title>'), `status ${playerPage.status}`);
+  check('GET / serves the browser player', playerPage.status === 200 && playerHtml.includes('<title>AtlasMedia Player</title>'), `status ${playerPage.status}`);
   check('the browser player is self-contained', playerHtml.includes('<script>') && !playerHtml.includes('src="/'));
 
   const consolePage = await fetch(`${baseUrl}/console`);
   const html = await consolePage.text();
   check('GET /console serves the console', consolePage.status === 200 && (consolePage.headers.get('content-type') ?? '').includes('text/html'), `status ${consolePage.status}`);
   check('the console enables the development login', html.includes('data-dev-login="1"'));
-  check('the console is self-contained', html.includes('Nemesis Console') && html.includes('<script>') && !html.includes('src="/'));
+  check('the console is self-contained', html.includes('AtlasMedia Console') && html.includes('<script>') && !html.includes('src="/'));
 
   const webLogin = await request('/api/dev/login', { method: 'POST', body: { sub: 'e2e-web', email: 'web@example.com' } });
   check('POST /api/dev/login is 200', webLogin.status === 200, `status ${webLogin.status} ${tail(webLogin.body)}`);

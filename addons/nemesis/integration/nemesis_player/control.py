@@ -1,4 +1,4 @@
-"""Private Core-to-Nemesis connection, shared only via the local app mount."""
+"""Private Core-to-AtlasMedia connection, shared only via the local app mount."""
 from __future__ import annotations
 
 import asyncio

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
-  title: Nemesis Server
+  title: AtlasMedia Server
   version: 0.1.0
   description: |
     Profile, library, viewing-history, rating, favorite and list API for the
-    Nemesis media player.
+    AtlasMedia media player.
 
-    All `/api/*` endpoints require a Nemesis access token:
+    All `/api/*` endpoints require an AtlasMedia access token:
     `Authorization: Bearer <accessToken>`.
 
     Errors always use `{ "error": { "code", "message", "details"? }, "requestId" }`.
@@ -41,7 +41,7 @@ paths:
       tags: [system]
       summary: Browser player (the Home Assistant panel)
       description: |
-        Returns the Nemesis browser player; the admin console is at `/console`. When `NEMESIS_CONSOLE_ENABLED=0` the
+        Returns the AtlasMedia browser player; the admin console is at `/console`. When `NEMESIS_CONSOLE_ENABLED=0` the
         endpoint returns the JSON service banner instead, for API-only
         deployments.
       security: []
@@ -283,7 +283,7 @@ paths:
   /api/auth/ingress:
     post:
       tags: [auth]
-      summary: Exchange a trusted HA ingress identity for a Nemesis session
+      summary: Exchange a trusted HA ingress identity for an AtlasMedia session
       description: |
         Only available when the request arrives via Home Assistant ingress
         from the Supervisor proxy (172.30.32.2) carrying `X-Remote-User-*`

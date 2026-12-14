@@ -1,4 +1,4 @@
-# Fly.io deployment for the Nemesis server (Node + SQLite on a volume).
+# Fly.io deployment for the AtlasMedia server (Node + SQLite on a volume).
 #
 #   fly launch --no-deploy --copy-config --name nemesis-server
 #   fly volumes create nemesis_data --size 1 --region <region>

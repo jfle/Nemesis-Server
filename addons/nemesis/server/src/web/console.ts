@@ -675,7 +675,7 @@ const CONSOLE_JS = `
   }
 
   // Home Assistant ingress sessions are already authenticated by HA, so
-  // exchange that identity for a Nemesis session without showing a form.
+  // exchange that identity for an AtlasMedia session without showing a form.
   // Fails quietly everywhere else (direct port, Workers, standalone).
   async function tryIngressBootstrap() {
     if (state.token) return false;
@@ -768,7 +768,7 @@ const CONSOLE_JS = `
 
     app.replaceChildren(el('div', { class: 'login-wrap' },
       el('div', { class: 'login-card' },
-        el('div', { class: 'login-brand' }, el('div', { class: 'mark', text: 'N' }), el('strong', { text: 'Nemesis' })),
+        el('div', { class: 'login-brand' }, el('div', { class: 'mark', text: 'A' }), el('strong', { text: 'AtlasMedia' })),
         el('h1', { text: 'Local console' }),
         el('p', { text: 'Inspect and edit this server: library, viewing history, ratings, lists and imports.' }),
         notice,
@@ -812,9 +812,9 @@ const CONSOLE_JS = `
 
     app.replaceChildren(el('div', { class: 'layout' },
       el('aside', { class: 'sidebar' },
-        el('div', { class: 'brand' }, el('div', { class: 'mark', text: 'N' }), el('div', null, el('strong', { text: 'Nemesis' }), el('small', { text: 'local console' }))),
+        el('div', { class: 'brand' }, el('div', { class: 'mark', text: 'A' }), el('div', null, el('strong', { text: 'AtlasMedia' }), el('small', { text: 'local console' }))),
         nav,
-        el('a', { class: 'btn small', href: API_PREFIX + '/', style: 'margin:12px 0;text-align:center;text-decoration:none' }, '▶ Open Nemesis Player'),
+        el('a', { class: 'btn small', href: API_PREFIX + '/', style: 'margin:12px 0;text-align:center;text-decoration:none' }, '▶ Open AtlasMedia Player'),
         el('div', { class: 'sidebar-foot' },
           el('div', { class: 'who' }, who, el('small', { text: state.me && state.me.email ? state.me.email : '' })),
           el('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:8px;width:100%', onclick: function () { signOut(false); } }, 'Sign out'))),
@@ -880,7 +880,7 @@ const CONSOLE_JS = `
     for (var index = 0; index < NAV.length; index += 1) {
       if (NAV[index][0] === view) return NAV[index][1];
     }
-    return 'Nemesis';
+    return 'AtlasMedia';
   }
 
   function navigate(view) {
@@ -2381,11 +2381,11 @@ const CONSOLE_JS = `
         })(),
         el('div', { class: 'panel panel-pad', style: 'margin-top:18px' },
           el('div', { class: 'section-head' }, el('h2', { text: 'Danger zone' })),
-          el('p', { class: 'muted', style: 'font-size:12.5px', text: 'Delete your Nemesis account: every profile you own (with its library, history, ratings and lists) is permanently deleted, and your memberships in shared profiles are removed.' }),
+          el('p', { class: 'muted', style: 'font-size:12.5px', text: 'Delete your AtlasMedia account: every profile you own (with its library, history, ratings and lists) is permanently deleted, and your memberships in shared profiles are removed.' }),
           el('button', {
             class: 'btn danger small', type: 'button',
             onclick: async function () {
-              if (!confirm('Delete your Nemesis account? This permanently deletes every profile you own and all of its data.')) return;
+              if (!confirm('Delete your AtlasMedia account? This permanently deletes every profile you own and all of its data.')) return;
               if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
               try {
                 await api('/auth/account', { method: 'DELETE' });
@@ -2515,7 +2515,7 @@ const CONSOLE_JS = `
       el('div', { style: 'display:flex;gap:14px;align-items:center' },
         el('img', { src: 'data:image/svg+xml,%3Csvg%20fill%3D%22%2301B4E4%22%20role%3D%22img%22%20viewBox%3D%220%200%2024%2024%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Ctitle%3EThe%20Movie%20Database%3C%2Ftitle%3E%3Cpath%20d%3D%22M6.62%2012a2.291%202.291%200%200%201%202.292-2.295h-.013A2.291%202.291%200%200%201%2011.189%2012a2.291%202.291%200%200%201-2.29%202.291h.013A2.291%202.291%200%200%201%206.62%2012zm10.72-4.062h4.266a2.291%202.291%200%200%200%202.29-2.291%202.291%202.291%200%200%200-2.29-2.296H17.34a2.291%202.291%200%200%200-2.291%202.296%202.291%202.291%200%200%200%202.29%202.29zM2.688%2020.645h8.285a2.291%202.291%200%200%200%202.291-2.292%202.291%202.291%200%200%200-2.29-2.295H2.687a2.291%202.291%200%200%200-2.291%202.295%202.291%202.291%200%200%200%202.29%202.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154%203.008h-.013l-1.135-3.008h-1.154zm4.208%200h1.011V9.705h-1.011zm2.878%200h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31%207.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747%200h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348%200h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162%2014.296h1.005v-3.52h.013l1.167%203.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755%2012.7h-.013L1.686%209.705H.156zm14.534%206.353h1.641a3.188%203.188%200%200%200%20.98-.149%202.531%202.531%200%200%200%20.824-.437%202.123%202.123%200%200%200%20.567-.713%202.193%202.193%200%200%200%20.223-.983%202.399%202.399%200%200%200-.218-1.07%201.958%201.958%200%200%200-.586-.716%202.405%202.405%200%200%200-.873-.392%204.349%204.349%200%200%200-1.046-.13h-1.519zm1.013-3.656h.596a2.26%202.26%200%200%201%20.606.08%201.514%201.514%200%200%201%20.503.244%201.167%201.167%200%200%201%20.34.412%201.28%201.28%200%200%201%20.13.587%201.546%201.546%200%200%201-.13.658%201.127%201.127%200%200%201-.347.433%201.41%201.41%200%200%201-.518.238%202.797%202.797%200%200%201-.649.07h-.538zm4.686%203.656h1.88a2.997%202.997%200%200%200%20.613-.064%201.735%201.735%200%200%200%20.554-.214%201.221%201.221%200%200%200%20.402-.39%201.105%201.105%200%200%200%20.155-.606%201.188%201.188%200%200%200-.071-.415%201.01%201.01%200%200%200-.204-.34%201.087%201.087%200%200%200-.317-.24%201.297%201.297%200%200%200-.413-.13v-.012a1.203%201.203%200%200%200%20.575-.366.962.962%200%200%200%20.216-.648%201.081%201.081%200%200%200-.149-.603%201.022%201.022%200%200%200-.389-.354%201.673%201.673%200%200%200-.54-.169%204.463%204.463%200%200%200-.6-.041h-1.712zm1.011-3.734h.687a1.4%201.4%200%200%201%20.24.022.748.748%200%200%201%20.22.075.432.432%200%200%201%20.16.147.418.418%200%200%201%20.061.236.47.47%200%200%201-.055.233.433.433%200%200%201-.146.156.62.62%200%200%201-.204.084%201.058%201.058%200%200%201-.23.026h-.745zm0%201.835h.765a1.96%201.96%200%200%201%20.266.02%201.015%201.015%200%200%201%20.26.07.519.519%200%200%201%20.204.152.406.406%200%200%201%20.08.26.481.481%200%200%201-.06.253.519.519%200%200%201-.16.168.62.62%200%200%201-.217.09%201.155%201.155%200%200%201-.237.027H21.4z%22%2F%3E%3C%2Fsvg%3E', alt: 'TMDB', width: '36', height: '36' }),
         el('p', { class: 'note', text: 'This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from The Movie Database (TMDB).' })),
-      el('p', { class: 'note', style: 'margin-top:10px', text: 'Nemesis Server is free software under the GNU General Public License version 3 or later, with no warranty. Source code: github.com/jfle/Nemesis-Server.' })));
+      el('p', { class: 'note', style: 'margin-top:10px', text: 'AtlasMedia Server is free software under the GNU General Public License version 3 or later, with no warranty. Source code: github.com/jfle/Nemesis-Server.' })));
   }
 
   // -------------------------------------------------------------------- views
@@ -2571,7 +2571,7 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="referrer" content="no-referrer"><title>Nemesis Console · Web Player</title>
+<meta name="referrer" content="no-referrer"><title>AtlasMedia Console · Web Player</title>
 <link rel="icon" href="data:,">
 <style>${CONSOLE_CSS}.sensor-tabs {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 .sensor-tabs input[type=search] {width:min(360px,100%);max-width:100%}

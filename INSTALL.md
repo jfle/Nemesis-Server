@@ -1,4 +1,4 @@
-# Installing Nemesis Server
+# Installing AtlasMedia Server
 
 About ten minutes from nothing to a paired TV. You need Home Assistant OS or
 Supervised (Settings › Add-ons must exist) and an Android TV / Google TV box
@@ -19,7 +19,7 @@ or Android tablet on the same home network.
 1. In Home Assistant open **Settings › Add-ons › Add-on Store**.
 2. Open the **⋮** menu (top right) › **Repositories**, paste
    `https://github.com/jfle/Nemesis-Server`, select **Add**, then **Close**.
-3. Find **Nemesis Server** in the store (reload the page if it does not show
+3. Find **AtlasMedia Server** in the store (reload the page if it does not show
    yet) and select **Install**.
 
 Home Assistant builds the add-on on your machine. That takes a few minutes
@@ -39,7 +39,7 @@ TV pairing at its own Home Assistant panel.
 
 ## 3. Open the console
 
-Select **Nemesis** in the Home Assistant sidebar. The Nemesis Player opens,
+Select **AtlasMedia** in the Home Assistant sidebar. The AtlasMedia Player opens,
 signed in as your Home Assistant user, and your account and first profile are
 created. The admin console is under **Console** in its menu. To play in the
 browser, paste your AIOStreams link into the add-on's `aiostreams_url` option. Other
@@ -48,15 +48,15 @@ same way.
 
 ## 4. Install the player and pair it
 
-1. Install Nemesis Player on the TV: follow the player's
+1. Install AtlasMedia Player on the TV: follow the player's
    [INSTALL.md](https://github.com/jfle/Nemesis/blob/main/INSTALL.md).
-2. In the player open **Settings › Nemesis Server & stream source** and enter the address of your
+2. In the player open **Settings › AtlasMedia Server & stream source** and enter the address of your
    Home Assistant machine, for example `192.168.1.10` (port `8787` is added
    for you). `homeassistant.local` also works on most networks.
 3. The TV shows a QR code and a code such as `WXYZ-4821`. Either:
    - scan the QR code with your phone (signed in to the Home Assistant app
      or website) and approve, or
-   - open the **Nemesis** panel in Home Assistant on any device: the waiting
+   - open the **AtlasMedia** panel in Home Assistant on any device: the waiting
      TV is listed at the top; select **Approve**.
 4. The TV shows the profile name and starts syncing.
 
@@ -88,7 +88,7 @@ links then work from anywhere.
 **Your own DynDNS name or public IP.**
 1. Recommended: install the **Duck DNS** or **Let's Encrypt** add-on so a
    trusted certificate exists in `/ssl` (`fullchain.pem` / `privkey.pem`).
-   Without one, Nemesis makes its own certificate and players pin it.
+   Without one, AtlasMedia makes its own certificate and players pin it.
 2. Set **Remote access host** to your DynDNS name (for example
    `myhome.duckdns.org`) or static public IP, keep **Remote access port**
    at `8788`, save and restart.
@@ -114,7 +114,7 @@ profile. You only need to do this once.
 ## Backups and updates
 
 - **Backups:** a normal Home Assistant backup that includes the
-  Nemesis Server add-on contains the whole database and its signing secret.
+  AtlasMedia Server add-on contains the whole database and its signing secret.
 - **Updates:** new versions appear in the Add-on Store like any other
   add-on. Your data is kept.
 - **Moving from an older server:** stop it, copy its `nemesis.db` into the
@@ -126,10 +126,10 @@ profile. You only need to do this once.
 
 | Problem | What to do |
 | --- | --- |
-| Nemesis Server does not appear in the store | Reload the store page. Check **⋮ › Repositories** lists the URL without typos. |
+| AtlasMedia Server does not appear in the store | Reload the store page. Check **⋮ › Repositories** lists the URL without typos. |
 | Build fails | Open **Settings › System › Logs › Supervisor**. Usually a network hiccup while downloading packages: select **Rebuild** / **Install** again. |
 | TV says it cannot reach the server | The TV and Home Assistant must be on the same network. Check the address and that nothing else uses port 8787. |
-| QR code opens a page asking for a token | Open the **Nemesis** panel in Home Assistant instead and approve the TV there. If it keeps happening, set **Pairing link** in the add-on options to your Home Assistant address followed by `/` and the add-on's slug (the last part of the panel's URL). |
+| QR code opens a page asking for a token | Open the **AtlasMedia** panel in Home Assistant instead and approve the TV there. If it keeps happening, set **Pairing link** in the add-on options to your Home Assistant address followed by `/` and the add-on's slug (the last part of the panel's URL). |
 | QR code page does not open on the phone | The phone must reach Home Assistant: same Wi-Fi, or Home Assistant Cloud set in **Nabu Casa URL**. |
 | Remote access does not work | The log must say `remote access: HTTPS on port 8788`. Check the router forward, and test from mobile data rather than your Wi-Fi. |
-| Pairing worked but nothing syncs away from home | Wait a few minutes for the player to renew its sign-in, or add the remote address under **Settings › Nemesis Server & stream source › Add another address for this server** in the player. |
+| Pairing worked but nothing syncs away from home | Wait a few minutes for the player to renew its sign-in, or add the remote address under **Settings › AtlasMedia Server & stream source › Add another address for this server** in the player. |

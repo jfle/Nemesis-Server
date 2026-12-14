@@ -1,4 +1,4 @@
-"""Shared behavior of the Nemesis sensors, binary sensors and poster image."""
+"""Shared behavior of the AtlasMedia sensors, binary sensors and poster image."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ class NemesisEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, connection.player)},
             name=connection.device_name,
-            manufacturer="Nemesis",
-            model="Nemesis Player",
+            manufacturer="AtlasMedia",
+            model="AtlasMedia Player",
         )
 
     async def async_added_to_hass(self) -> None:

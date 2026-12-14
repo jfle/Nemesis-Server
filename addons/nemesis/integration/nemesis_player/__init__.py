@@ -1,6 +1,6 @@
-"""Nemesis Player: each paired player as a Home Assistant media player with sensors.
+"""AtlasMedia Player: each paired player as a Home Assistant media player with sensors.
 
-Home Assistant reaches the player through Nemesis Server's local socket, so no
+Home Assistant reaches the player through AtlasMedia Server's local socket, so no
 MQTT broker and no token on the TV are involved. One config entry per player
 owns the media player, its sensors and their shared device.
 """
@@ -76,7 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one player: the shared connection, then its entities."""
     player = entry.data.get(CONF_PLAYER)
     if not player:
-        raise ConfigEntryError("Choose the Nemesis player: open this entry's menu and pick Reconfigure")
+        raise ConfigEntryError("Choose the AtlasMedia player: open this entry's menu and pick Reconfigure")
     names = await _player_names(hass)
     name = names.get(player) or _known_name(hass, entry) or entry.data.get(CONF_NAME) or entry.title
     connection = NemesisConnection(hass, player)

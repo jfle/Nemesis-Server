@@ -3,16 +3,16 @@
     "flow_title": "{name}",
     "step": {
       "confirm": {
-        "title": "Nemesis Player",
+        "title": "AtlasMedia Player",
         "description": "Add {name} as a media player? You can then play, pause, seek, change the volume and start a title from Home Assistant."
       },
       "user": {
-        "title": "Add a Nemesis player",
-        "description": "Pair your player with Nemesis Server and open it to make it available here.",
+        "title": "Add an AtlasMedia player",
+        "description": "Pair your player with AtlasMedia Server and open it to make it available here.",
         "data": { "player_id": "Player" }
       },
       "reconfigure": {
-        "title": "Nemesis player",
+        "title": "AtlasMedia player",
         "description": "Optional: an Android TV remote entity to turn the TV box on and off, and a media player (TV or receiver) to use for volume instead of the player's own.",
         "data": {
           "player_id": "Player",
@@ -23,12 +23,12 @@
     },
     "abort": {
       "already_configured": "This player is already added.",
-      "no_players": "No Nemesis player has reported to Home Assistant yet. Pair it with Nemesis Server and open the player.",
-      "not_nemesis": "This is not a Nemesis player.",
+      "no_players": "No AtlasMedia player has reported to Home Assistant yet. Pair it with AtlasMedia Server and open the player.",
+      "not_nemesis": "This is not an AtlasMedia player.",
       "reconfigure_successful": "Saved."
     },
     "error": {
-      "recursive_volume": "Pick a different media player for volume, not a Nemesis player."
+      "recursive_volume": "Pick a different media player for volume, not an AtlasMedia player."
     }
   }
 }

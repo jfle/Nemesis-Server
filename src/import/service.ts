@@ -61,7 +61,7 @@ const MAX_WARNINGS = 25;
  * One-way Stremio datastore import.
  *
  * The native API stays the source of truth: this only reads a Stremio export
- * and writes Nemesis library items, viewing events and ratings. Re-importing
+ * and writes AtlasMedia library items, viewing events and ratings. Re-importing
  * the same file is idempotent because imported events get deterministic ids.
  */
 export class StremioImportService {
@@ -188,7 +188,7 @@ export class StremioImportService {
           // Stremio id itself; a real run re-checks the resolved identity.
           if (!isValidItemId(meta.id)) {
             result.itemsSkipped += 1;
-            if (warnings.length < MAX_WARNINGS) warnings.push(`Skipped ${meta.id}: id is not a valid Nemesis item id`);
+            if (warnings.length < MAX_WARNINGS) warnings.push(`Skipped ${meta.id}: id is not a valid AtlasMedia item id`);
             continue;
           }
           result.itemsAdded += 1;
@@ -209,7 +209,7 @@ export class StremioImportService {
         // library, history and ratings all reject ids outside this pattern.
         if (!isValidItemId(identity)) {
           result.itemsSkipped += 1;
-          if (warnings.length < MAX_WARNINGS) warnings.push(`Skipped ${meta.id}: id is not a valid Nemesis item id`);
+          if (warnings.length < MAX_WARNINGS) warnings.push(`Skipped ${meta.id}: id is not a valid AtlasMedia item id`);
           continue;
         }
         identities.set(meta.id, identity);
@@ -326,7 +326,7 @@ export class StremioImportService {
         }
         const targetId = identities.get(entry.id) ?? entry.id;
         if (!isValidItemId(targetId)) {
-          if (warnings.length < MAX_WARNINGS) result.warnings.push(`Skipped rating for ${entry.id}: id is not a valid Nemesis item id`);
+          if (warnings.length < MAX_WARNINGS) result.warnings.push(`Skipped rating for ${entry.id}: id is not a valid AtlasMedia item id`);
           continue;
         }
         if (dryRun) {

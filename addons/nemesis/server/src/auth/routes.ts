@@ -17,7 +17,7 @@ export function registerAuthRoutes(app: App): void {
 
   /**
    * Ingress bootstrap: exchanges the HA user Supervisor attached to this
-   * ingress session for Nemesis session tokens. Only reachable when the
+   * ingress session for AtlasMedia session tokens. Only reachable when the
    * runtime resolver identified a trusted ingress user (Node entry on HA:
    * source is the Supervisor proxy at 172.30.32.2). Browser-only guards:
    * a custom header a cross-site form cannot set without preflight, and

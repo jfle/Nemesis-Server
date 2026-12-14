@@ -1,5 +1,5 @@
 export interface ServerConfig {
-  /** HMAC secret for Nemesis access tokens. Must be at least 32 chars. */
+  /** HMAC secret for AtlasMedia access tokens. Must be at least 32 chars. */
   tokenSecret: string;
   /** Access token lifetime in seconds. */
   accessTokenTtlSeconds: number;

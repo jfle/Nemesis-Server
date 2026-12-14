@@ -107,7 +107,7 @@ try {
   );
   check(
     'the browser player is self-contained',
-    typeof root.body === 'string' && root.body.includes('<title>Nemesis Player</title>') && root.body.includes('<script>'),
+    typeof root.body === 'string' && root.body.includes('<title>AtlasMedia Player</title>') && root.body.includes('<script>'),
     typeof root.body === 'string' ? `${root.body.length} bytes` : typeof root.body,
   );
 
@@ -115,7 +115,7 @@ try {
   check('GET /console is 200', consolePage.status === 200, `status ${consolePage.status}`);
   check(
     'the console is self-contained',
-    typeof consolePage.body === 'string' && consolePage.body.includes('Nemesis Console') && consolePage.body.includes('<script>'),
+    typeof consolePage.body === 'string' && consolePage.body.includes('AtlasMedia Console') && consolePage.body.includes('<script>'),
     typeof consolePage.body === 'string' ? `${consolePage.body.length} bytes` : typeof consolePage.body,
   );
 

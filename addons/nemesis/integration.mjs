@@ -1,6 +1,6 @@
-// Home Assistant add-on only: keeps the Nemesis Player integration in
+// Home Assistant add-on only: keeps the AtlasMedia Player integration in
 // /homeassistant/custom_components/nemesis_player in step with this add-on,
-// so every Nemesis player shows up in Home Assistant under Discovered as a
+// so every AtlasMedia player shows up in Home Assistant under Discovered as a
 // media player. Home Assistant loads a new or changed integration only after
 // a restart: the add-on then says so with a notification.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -53,7 +53,7 @@ async function notify(message) {
     await fetch('http://supervisor/core/api/services/persistent_notification/create', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notification_id: 'nemesis_integration', title: 'Nemesis Player', message }),
+      body: JSON.stringify({ notification_id: 'nemesis_integration', title: 'AtlasMedia Player', message }),
       signal: AbortSignal.timeout(5000),
     });
   } catch {
@@ -64,18 +64,18 @@ async function notify(message) {
 export async function startIntegration(options) {
   if (options?.home_assistant_integration === false) return;
   if (!existsSync('/homeassistant')) {
-    console.warn('[nemesis-addon] Home Assistant configuration folder not mapped; Nemesis integration not installed');
+    console.warn('[nemesis-addon] Home Assistant configuration folder not mapped; AtlasMedia integration not installed');
     return;
   }
   try {
     const result = installIntegration();
     if (result === 'current') return;
     const text = result === 'installed'
-      ? 'The Nemesis Player integration is installed. Restart Home Assistant once: your Nemesis players then appear under Settings › Devices & services › Discovered.'
-      : 'The Nemesis Player integration was updated. Restart Home Assistant to load the new version.';
-    console.log('[nemesis-addon] Nemesis integration ' + result + '; Home Assistant needs a restart to load it');
+      ? 'The AtlasMedia Player integration is installed. Restart Home Assistant once: your AtlasMedia players then appear under Settings › Devices & services › Discovered.'
+      : 'The AtlasMedia Player integration was updated. Restart Home Assistant to load the new version.';
+    console.log('[nemesis-addon] AtlasMedia integration ' + result + '; Home Assistant needs a restart to load it');
     await notify(text);
   } catch (error) {
-    console.warn('[nemesis-addon] Could not install the Nemesis integration:', error instanceof Error ? error.message : error);
+    console.warn('[nemesis-addon] Could not install the AtlasMedia integration:', error instanceof Error ? error.message : error);
   }
 }

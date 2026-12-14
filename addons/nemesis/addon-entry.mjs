@@ -276,9 +276,9 @@ try {
     process.env.NEMESIS_HA_SOCKET = '/homeassistant/.nemesis-control.sock';
   }
   await import('./dist/entries/node.js');
-  // Media players in Home Assistant: the Nemesis Player integration, kept in step with this add-on.
+  // Media players in Home Assistant: the AtlasMedia Player integration, kept in step with this add-on.
   void import('./integration.mjs').then(({ startIntegration }) => startIntegration(options))
-    .catch(() => console.warn('[nemesis-addon] Could not install the Nemesis integration'));
+    .catch(() => console.warn('[nemesis-addon] Could not install the AtlasMedia integration'));
 } catch (error) {
   console.error('Failed to start nemesis-server (add-on entry):', error);
   process.exitCode = 1;

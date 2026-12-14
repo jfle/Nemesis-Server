@@ -1,4 +1,4 @@
-# Reverse proxy for the Nemesis server.
+# Reverse proxy for the AtlasMedia server.
 #
 # Set NEMESIS_DOMAIN to the public hostname (for example nemesis.example.com).
 # Caddy obtains and renews a Let's Encrypt certificate automatically once the
