@@ -1,3 +1,5 @@
+<p align="center"><img src="addons/nemesis/icon.png" width="96" alt="AtlasMedia Server logo"></p>
+
 # AtlasMedia Server
 
 Your own home server for the [AtlasMedia Player](https://github.com/jfle/Nemesis).
