@@ -215,9 +215,10 @@ export function buildApp(options: BuildAppOptions): App {
   registerImportRoutes(app);
   registerMetadataRoutes(app);
   registerSettingsRoutes(app);
-  registerAiRoutes(app, new AiService(services.settings, {
+  registerAiRoutes(app, new AiService(options.db, {
     deepseekApiKey: options.config.deepseekApiKey,
     deepseekModel: options.config.deepseekModel,
+    translationProviders: options.config.translationProviders,
   }));
   registerExportRoutes(app);
   registerReleasesRoutes(app);

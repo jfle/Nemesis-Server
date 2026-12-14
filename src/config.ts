@@ -31,6 +31,7 @@ export interface ServerConfig {
   deepseekApiKey: string | null;
   /** DeepSeek model used for subtitle translation. */
   deepseekModel: string;
+  translationProviders?: string | null;
   /** Public Cinemeta catalog base URL (no credentials), used to decode Stremio watched bitfields on import. */
   cinemetaBaseUrl: string;
   /** Metadata cache lifetime in seconds. */
@@ -192,6 +193,7 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
     tmdbBaseUrl: (env.TMDB_BASE_URL?.trim() || DEFAULTS.tmdbBaseUrl).replace(/\/+$/, ''),
     deepseekApiKey: env.DEEPSEEK_API_KEY?.trim() || null,
     deepseekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
+    translationProviders: env.TRANSLATION_PROVIDERS?.trim() || null,
     cinemetaBaseUrl: (env.CINEMETA_BASE_URL?.trim() || DEFAULTS.cinemetaBaseUrl).replace(/\/+$/, ''),
     metadataCacheTtlSeconds: intFromEnv(env, 'METADATA_CACHE_TTL_SECONDS', DEFAULTS.metadataCacheTtlSeconds),
     continueWatchingDays: intFromEnv(env, 'CONTINUE_WATCHING_DAYS', DEFAULTS.continueWatchingDays),
@@ -237,7 +239,7 @@ export function describeConfig(
     refreshTokenTtlDays: config.refreshTokenTtlDays,
     publicBaseUrl: options.redactPublicUrl ? redactIngressToken(config.publicBaseUrl) : config.publicBaseUrl,
     metadata: config.tmdbReadToken || config.tmdbApiKey ? 'configured' : 'disabled',
-    translation: config.deepseekApiKey ? 'configured' : 'disabled',
+    translation: (config.translationProviders || config.deepseekApiKey) ? 'configured' : 'disabled',
     cinemetaBaseUrl: config.cinemetaBaseUrl,
     importTmdbLookupLimit: config.tmdbReadToken || config.tmdbApiKey ? config.importTmdbLookupLimit : 0,
     rateLimit: config.rateLimitEnabled

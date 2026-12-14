@@ -2,26 +2,23 @@ import type { App } from '../http/context.js';
 import { authOf, servicesOf } from '../http/context.js';
 import { readJsonBody } from '../http/body.js';
 import { requireAuth } from '../http/middleware.js';
-import { HttpError } from '../util/errors.js';
+import { forbidden, HttpError } from '../util/errors.js';
 import { AiService } from './service.js';
 
-/**
- * Translation is configured once in the add-on options. The browser player
- * asks POST /api/ai/translate, so the key never reaches the page; paired
- * players fetch it once from GET /api/ai/config for on-device translation.
- */
 export function registerAiRoutes(app: App, ai: AiService): void {
   app.get('/api/ai', requireAuth(), async c => {
     c.header('Cache-Control', 'private, no-store');
-    return c.json(await ai.summary(authOf(c).profileId));
+    return c.json(await ai.summary(authOf(c).profileId, authOf(c).role === 'owner'));
   });
 
   app.get('/api/ai/config', requireAuth(), async c => {
     c.header('Cache-Control', 'private, no-store');
-    return c.json({ providers: await ai.snapshot(authOf(c).profileId) });
+    return c.json({ error: { message: 'Update AtlasMedia Player to translate through the server.' } }, 410);
   });
 
   app.put('/api/ai', requireAuth(), async c => {
+    if (authOf(c).role !== 'owner') throw forbidden('Only a profile owner can edit translation providers.');
+    c.header('Cache-Control', 'private, no-store');
     const body = await readJsonBody(c, servicesOf(c).config.maxBodyBytes);
     return c.json(await ai.update(authOf(c).profileId, body));
   });
@@ -36,10 +33,10 @@ export function registerAiRoutes(app: App, ai: AiService): void {
     if (!language || language.length > 40) return c.json({ error: { message: 'Choose a target language.' } }, 400);
     c.header('Cache-Control', 'private, no-store');
     try {
-      return c.json({ lines: await ai.translate(authOf(c).profileId, lines as string[], language) });
+      return c.json({ lines: await ai.translate(authOf(c).profileId, lines as string[], language, c.req.raw.signal) });
     } catch (error) {
       if (error instanceof HttpError) throw error;
-      return c.json({ error: { code: 'translation_failed', message: error instanceof Error ? error.message : 'Translation failed.' } }, 502);
+      return c.json({ error: { code: 'translation_failed', message: 'Server translation failed. Check the provider configuration and try again.' } }, 502);
     }
   });
 }

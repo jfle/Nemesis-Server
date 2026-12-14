@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0
+
+**Translation settings live on the server.** Provider API keys and their order are stored in the server database and applied to every client: the browser player and paired AtlasMedia players translate through the server and never receive a key. Set `translation_providers` in the options to fix an ordered list for every profile, or leave it empty and let a profile owner arrange the list in the web player.
+
+Players older than AtlasMedia Player 6.10.0 asked `GET /api/ai/config` for the keys and now receive "Update AtlasMedia Player to translate through the server." Update the player.
+
 ## 1.9.1
 
 **Nabu Casa found automatically**: with `nabu_casa_url` empty, the server asks Home Assistant Cloud for its remote address, so pairing links work from anywhere without typing it. A value you set yourself still wins.

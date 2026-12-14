@@ -139,6 +139,42 @@ export async function seedAccount(
   };
 }
 
+/**
+ * Mints an access token for an existing profile under another subject, so a
+ * test can act as a member (role `member`) of a profile it did not create.
+ * The membership row must already exist.
+ */
+export async function memberAccount(
+  services: Services,
+  config: ServerConfig,
+  profileId: string,
+  subject: string,
+): Promise<Record<string, string>> {
+  const sessionId = randomId('ses');
+  const now = new Date();
+  await services.db.execute(
+    `INSERT INTO sessions (id, profile_id, subject, email, device_name, platform, created_at, last_seen_at, expires_at)
+     VALUES (?, ?, ?, NULL, 'test', 'test', ?, ?, ?)`,
+    [sessionId, profileId, subject, nowIso(now), nowIso(now), addDays(nowIso(now), 30)],
+  );
+
+  const issuedAt = Math.floor(now.getTime() / 1000);
+  const token = await signHs256(
+    {
+      iss: 'nemesis',
+      typ: 'access',
+      sub: subject,
+      pid: profileId,
+      sid: sessionId,
+      jti: randomId('at'),
+      iat: issuedAt,
+      exp: issuedAt + config.accessTokenTtlSeconds,
+    },
+    config.tokenSecret,
+  );
+  return { authorization: `Bearer ${token}` };
+}
+
 export async function jsonRequest(
   app: App,
   path: string,

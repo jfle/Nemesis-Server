@@ -36,7 +36,8 @@ database and token secret live in the add-on's `/data` and are kept.
 | --- | --- |
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the player, console and library. Needed for Discover and Search. |
 | `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the AtlasMedia player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
-| `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired AtlasMedia player. No device needs its own key: the browser player never sees it and paired players fetch it once. |
+| `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired AtlasMedia player. No device needs its own key: the key stays on the server and every client translates through it. |
+| `translation_providers` | Optional. Ordered JSON array of translation providers, for example `[{"id":"openai","key":"sk-…"},{"id":"deepseek","key":"sk-…"}]`. Fixes the order for every profile and hides the provider editor in the players. Leave empty to configure providers per profile in the web player. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
 | `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Leave empty (recommended): the add-on asks Home Assistant Cloud for its remote address itself. Otherwise your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
@@ -71,12 +72,15 @@ Defaults on first start: port `8787`, database at
 
 ### Subtitle translation (AI)
 
-The browser player and AtlasMedia Player 6.6 translate subtitles through a
-provider configured once on the server (**Web player → AI translation → Save
-on server**). The key is stored in the server's profile settings and never
-sent to the browser, which asks the server to translate. Paired players read
-the same configuration on start; changing it in a player's settings saves it
-back for every client.
+Every client translates through the server. Providers and their order are
+stored on the server: set `translation_providers` in the add-on options to fix
+them for every profile, or leave it empty and let a profile owner arrange the
+list in the web player (**AI translation**). The profile API keys are kept in
+the server database and never sent to a browser or a player. AtlasMedia Player
+only chooses when to translate, and asks the server for the lines.
+
+`deepseek_api_key` remains a shortcut for a single DeepSeek provider; it is
+used first, followed by any providers a profile adds.
 
 ## Remote access (DynDNS or static public IP)
 
