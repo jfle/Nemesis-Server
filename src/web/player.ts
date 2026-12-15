@@ -265,13 +265,74 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(!autoCues.length)return;
     adjusted=true;delay=Math.round((delay+n)*10)/10;showCues();subStatus.textContent='Offset '+delay+' s';
   }
+  const NAMES={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian'};
+  const langName=(l)=>NAMES[l]||l||'Subtitles';
+  let syncAsked=false;
+  // 6.11.1: the server picks Greek built in, Greek made for this file, a translation of the built-in subtitles,
+  // other Greek, a translation of the best online subtitle, then English. Built-in and translated subtitles
+  // grow while you watch, so they are asked for again every few seconds.
+  function captionsFor(id,path,query){
+    clearTimeout(subTimer);
+    const at=Math.floor(video.currentTime||position||0);
+    api(path+'captions?at='+at+(query?'&'+query:'')).then(r=>{
+      if(id!==attempt||manual)return;
+      if(r.embedded||r.pending)subTimer=setTimeout(()=>captionsFor(id,path,''),4000);
+      const name=langName(r.lang);
+      const how=r.translated?(r.embedded?' · translated from the built-in '+langName(r.from):' · translated from '+langName(r.from)+' (OpenSubtitles)')
+        :r.embedded?' · built in':r.exact?' · made for this file':r.step==='fallback'?' · no Greek found':' · OpenSubtitles';
+      if(!r.cues?.length){
+        subStatus.textContent=r.translated?'Translating to Greek from '+langName(r.from)+'…':r.embedded?name+how+' · waiting for dialogue':'No matching subtitles';
+        return;
+      }
+      autoCues=r.cues;if(!adjusted&&!syncAsked)delay=r.shift||0;showCues();
+      subStatus.textContent=name+how+(r.pending?' · translating…':'')+(r.note?' · '+r.note:'');
+      if(!r.exact&&!syncAsked){
+        syncAsked=true;
+        subStatus.textContent+=' · checking sync…';
+        api(path+'sync').then(result=>{
+          if(id!==attempt||manual||adjusted)return;
+          delay=result.shift||0;
+          if(delay)showCues();
+          subStatus.textContent=subStatus.textContent.replace(' · checking sync…','')+(delay?' · synced '+delay+' s':' · original timing');
+        }).catch(()=>{});
+      }
+    }).catch(()=>{if(id===attempt)subStatus.textContent='No subtitles available'});
+  }
+  /** Lists the video's own subtitles and the OpenSubtitles results, to use or translate into Greek by hand. */
+  const choices=el('div',{class:'field'});
+  async function loadChoices(){
+    if(!ticket){choices.textContent='Start playback first.';return}
+    const id=attempt,path='/web/media/'+ticket+'/';
+    choices.textContent='Loading…';
+    try{
+      const o=await api(path+'subtitles');
+      if(id!==attempt)return;
+      const pick=(choice,translate,label)=>{
+        manual=false;adjusted=false;syncAsked=false;delay=0;autoCues=[];
+        if(video._autoTrack)for(const cue of Array.from(video._autoTrack.cues||[]))video._autoTrack.removeCue(cue);
+        video.querySelector('track')?.remove();
+        subStatus.textContent=label+'…';
+        captionsFor(id,path,'choice='+encodeURIComponent(choice)+(translate?'&translate=1':''));
+      };
+      const row=(text,choice,lang,detail)=>el('div',{class:'toolbar'},
+        el('span',{class:'meta',text:text+(detail?' · '+detail:'')}),
+        button('Use',()=>pick(choice,false,text)),
+        o.translate&&lang!=='ell'&&lang!=='gre'?button('Translate to Greek',()=>pick(choice,true,'Translating '+text)):null);
+      const rows=[
+        ...o.embedded.map(t=>row('Built in · '+langName(t.lang==='gre'?'ell':t.lang==='en'?'eng':t.lang)+(t.label?' · '+t.label:''),'embedded:'+t.index,t.lang,t.active?'in use':'')),
+        ...o.online.map(s=>row('OpenSubtitles · '+s.name,'online:'+s.i,s.lang,(s.exact?'made for this file · ':'')+s.label)),
+      ];
+      choices.replaceChildren(...(rows.length?rows:[el('span',{class:'meta',text:'No other subtitles found for this stream.'})]),
+        o.translate?el('span',{class:'meta',text:''}):el('span',{class:'meta',text:'Translation needs a provider on the server.'}));
+    }catch(e){choices.textContent='Could not list subtitles. '+e.message}
+  }
   async function advance(){
     if(!video.isConnected)return;
     if(started)position=video.currentTime;
     release();const id=attempt;video.onerror=null;video.onloadedmetadata=null;
     engine?.destroy();engine=null;video.pause();video.removeAttribute('src');video.load();
     if(video._autoTrack)video._autoTrack.mode='disabled';
-    segments=[];autoCues=[];started=false;delay=0;adjusted=false;
+    segments=[];autoCues=[];started=false;delay=0;adjusted=false;syncAsked=false;choices.replaceChildren();
     ticket=queue.shift();next.hidden=!queue.length;
     if(!ticket){msg.textContent='No playable stream responded. Close and retry.';return}
     const path='/web/media/'+ticket+'/';
@@ -291,23 +352,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       video.onerror=failed;
       if(series)api(path+'markers').then(m=>{if(id===attempt)segments=m}).catch(()=>{});
       subStatus.textContent='Finding subtitles…';
-      const getCaptions=()=>api(path+'captions').then(r=>{
-        if(id!==attempt||manual)return;
-        if(r.embedded){
-          subTimer=setTimeout(getCaptions,4000);
-          if(!r.cues?.length){subStatus.textContent='Embedded subtitles · waiting for dialogue';return}
-        }
-        if(!r.cues?.length){subStatus.textContent='No matching subtitles';return}
-        autoCues=r.cues;if(!adjusted)delay=r.shift||0;showCues();
-        subStatus.textContent=({ell:'Greek',eng:'English',deu:'German',fra:'French'})[r.lang]+(r.embedded?' · embedded':r.exact?' · file match':' · checking sync…');
-        if(!r.exact)api(path+'sync').then(result=>{
-          if(id!==attempt||manual||adjusted)return;
-          delay=result.shift||0;
-          if(delay)showCues();
-          subStatus.textContent=subStatus.textContent.split(' · ')[0]+(delay?' · synced '+delay+' s':' · original timing');
-        }).catch(()=>{if(id===attempt)subStatus.textContent='Original subtitle timing'});
-      }).catch(()=>{if(id===attempt)subStatus.textContent='No subtitles available'});
-      getCaptions();
+      captionsFor(id,path,'');
       await video.play();
     }catch(e){
       if(id!==attempt)return;
@@ -474,6 +519,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     item?el('div',{class:'toolbar'},next,subStatus,button('−0.5 s',()=>shift(-0.5)),button('+0.5 s',()=>shift(0.5))):null,
     item?null:el('div',{class:'toolbar'},url,button('Play URL',()=>load(null))),
     item?null:el('label',{class:'field'},'Local file',file),el('details',null,el('summary',{text:'Load other subtitles'}),subs),
+    item?el('details',{ontoggle:(ev)=>{if(ev.target.open)loadChoices()}},el('summary',{text:'Choose subtitles'}),choices):null,
     el('details',null,el('summary',{text:'AI translation'}),el('div',{class:'field'},aiStatus,aiEditor,language,translate,'Subtitle text is sent to the provider by the server. Usage may incur charges.')),
     el('div',{class:'toolbar'},'Intro skip',mode,skipButton,undo)
     )),{dismissible:false});

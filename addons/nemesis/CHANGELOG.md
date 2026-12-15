@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
+
+**The browser player finds Greek subtitles in the same order as AtlasMedia Player 6.11.1**: Greek built into the video; Greek from OpenSubtitles made for this exact file (hash or release name); the video's own subtitles in another language translated into Greek on the server while you watch; other Greek from OpenSubtitles, checked against the dialogue; the best OpenSubtitles subtitle in another language (English first) translated into Greek; and only then untranslated English. Translation uses the server's translation providers and starts at your playback position.
+
+**Choose subtitles by hand**: under the video, "Choose subtitles" lists the video's own text subtitles and the OpenSubtitles results. Each can be used as it is or translated into Greek.
 
 **Stored provider keys are encrypted.** Translation API keys saved per profile are now encrypted in the database (AES-256-GCM) with a key the add-on generates once in `/data/data_key`. It is separate from `token_secret`, so existing logins and paired players keep working and rotating `token_secret` never affects it. Keys saved before are encrypted on the next start. Keep `/data` backed up together: without `data_key`, encrypted keys cannot be read and must be entered again.
 

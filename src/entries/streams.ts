@@ -11,12 +11,15 @@ import { lookup } from 'node:dns/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import ipaddr from 'ipaddr.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { captions, markers, sync, parse } from './tracks.js';
+import { captions, markers, sync, parse, sources, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
+import { translator as sharedTranslator } from '../ai/shared.js';
+const translatorOf=()=>sharedTranslator();
 
 const run=promisify(execFile);
 const token=()=>randomBytes(24).toString('hex');
-type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string,
-  duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:ReturnType<typeof captions>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number};
+type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string, profile:string,
+  duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:Promise<Plan>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number,
+  pool?:Promise<Source[]>, translated?:Map<string,string>, translating?:boolean, failures?:number};
 const entries=new Map<string,Entry>();
 function clear(e:Entry){
   e.child?.kill('SIGKILL');
@@ -68,12 +71,14 @@ function probe(e:Entry){
   return e.probe??=(async()=>{
     const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
       '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg','-analyzeduration','3000000','-probesize','4000000',
-      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language','-of','json',e.local],{timeout:30000});
+      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language,title','-of','json',e.local],{timeout:30000});
     const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
     if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
     e.duration=duration;e.tracks=result.streams;
-    const tracks=e.tracks!.filter(t=>t.codec_type==='subtitle'&&['subrip','ass','webvtt','mov_text'].includes(t.codec_name));
-    e.nativeIndex=['ell','gre','el','eng','en','deu','ger','fra','fre'].map(l=>tracks.find(t=>t.tags?.language===l)).find(Boolean)?.index;
+    const tracks=e.tracks!.filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name));
+    // Greek first, then the languages a translation reads best from, then any other text track (6.11.1)
+    e.nativeIndex=(['ell','gre','el','eng','en','deu','ger','fra','fre'].map(l=>tracks.find(t=>t.tags?.language===l)).find(Boolean)
+      ??tracks.find(t=>!/forced|signs|songs/i.test(t.tags?.title||'')))?.index;
   })();
 }
 const seconds=6;
@@ -145,6 +150,62 @@ export function streamSource():string[]{
     return [u.href];
   }catch{return []}
 }
+async function canTranslate(e:Entry){
+  const ai=translatorOf();if(!ai)return false;
+  try{return (await ai.summary(e.profile,false)).configured}catch{return false}
+}
+const key=(c:{start:number,text:string})=>c.start.toFixed(2)+'|'+c.text;
+/**
+ * Translates a subtitle into Greek on the server while it plays: the lines from the viewer's position first, 60 at a
+ * time, one request at a time. Returns what is translated so far; the browser asks again every few seconds.
+ */
+function translateLive(e:Entry,source:{start:number,end:number,text:string}[],at:number){
+  const done=e.translated??=new Map();
+  const cues=source.filter(c=>done.has(key(c))).map(c=>({...c,text:done.get(key(c))!}));
+  const missing=source.filter(c=>!done.has(key(c)));
+  if((e.failures||0)>=3)return {cues,pending:false,failed:cues.length===0};
+  const ai=translatorOf();
+  if(missing.length&&!e.translating&&ai){
+    const batch=[...missing.filter(c=>c.end>=at-5),...missing.filter(c=>c.end<at-5)].slice(0,60);
+    e.translating=true;
+    ai.translate(e.profile,batch.map(c=>c.text),'Greek',AbortSignal.timeout(110000))
+      .then(lines=>{batch.forEach((c,i)=>done.set(key(c),lines[i]!));e.failures=0})
+      .catch(()=>{e.failures=(e.failures||0)+1})
+      .finally(()=>{e.translating=false});
+  }
+  return {cues,pending:missing.length>0,failed:false};
+}
+/** What the viewer can choose by hand: the video's own text subtitles and the OpenSubtitles results. */
+async function options(e:Entry){
+  const pool=await(e.pool??=sources(e,bounded).catch(()=>[]));
+  const own=(e.tracks||[]).filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name)).map(t=>({
+    index:t.index as number,lang:String(t.tags?.language||'und'),label:String(t.tags?.title||''),active:t.index===e.nativeIndex}));
+  const byLang=new Map<string,number>();
+  const online=pool.map((s,i)=>({i,lang:s.lang,name:LANGUAGE_NAMES[s.lang]||s.lang,label:s.label,exact:s.exact}))
+    .filter(s=>{const n=byLang.get(s.lang)||0;byLang.set(s.lang,n+1);return n<4}).slice(0,40);
+  return {embedded:own,online,translate:await canTranslate(e)};
+}
+/** A choice from [options]: "embedded:<stream index>" or "online:<result number>", optionally translated into Greek. */
+function choose(e:Entry,choice:string,translate:boolean){
+  const [kind,raw]=choice.split(':');const n=Number(raw);
+  if(!Number.isInteger(n)||n<0)return;
+  e.alignment=undefined;e.translated=undefined;e.failures=0;
+  if(kind==='embedded'){
+    const track=(e.tracks||[]).find(t=>t.index===n&&t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name));
+    if(!track)return;
+    if(e.nativeIndex!==n){e.nativeIndex=n;clear(e);e.child=undefined}
+    const lang=String(track.tags?.language||'und');
+    e.subtitle=Promise.resolve(translate?{lang:'ell',embedded:true,exact:true,translated:true,from:lang,cues:[],step:'manual'}:{lang,embedded:true,exact:true,cues:[],step:'manual'});
+  }else if(kind==='online'){
+    e.subtitle=(async()=>{
+      const s=(await(e.pool??=sources(e,bounded).catch(()=>[])))[n];
+      if(!s)return {cues:[]} as Plan;
+      const cues=parse((await bounded(s.url)).bytes.toString('utf8'));
+      return translate?{lang:'ell',cues:[],source:cues,exact:s.exact,translated:true,from:s.lang,label:s.label,step:'manual'}
+        :{lang:s.lang,cues,exact:s.exact,label:s.label,step:'manual'};
+    })();
+  }
+}
 export function registerStreams(app:App){
   const server=sourceServer();
   app.post('/api/web/play/:item',requireAuth(),async c=>{
@@ -205,7 +266,7 @@ export function registerStreams(app:App){
       if(seen.has(source.url))continue;
       if(entries.size>=500||sources.length>=8)break;
       seen.add(source.url);const t=token();
-      entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+addr.port+'/'+t,expires:Date.now()+900000});
+      entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+addr.port+'/'+t,expires:Date.now()+900000,profile:c.get('auth').profileId});
       sources.push(t);
     }
     return c.json({sources});
@@ -219,15 +280,28 @@ export function registerStreams(app:App){
       await probe(e);
       if(file==='index.m3u8')return c.body(playlist(e.duration!),200,{'Content-Type':'application/vnd.apple.mpegurl'});
       if(file==='markers')return c.json(await markers(e.id,e.duration!));
+      if(file==='subtitles')return c.json(await options(e));
       if(file==='captions'||file==='sync'){
-        const data=await(e.subtitle??=captions(e,bounded));
-        if(file==='sync')return c.json(data.exact||!data.cues.length?{shift:0}:await(e.alignment??=sync(e,data.cues)));
+        const choice=c.req.query('choice');
+        if(choice&&file==='captions')choose(e,choice,c.req.query('translate')==='1');
+        const data=await(e.subtitle??=captions(e,bounded,await canTranslate(e)));
+        if(file==='sync'){
+          const timing=data.source??data.cues;
+          return c.json(data.exact||!timing.length?{shift:0}:await(e.alignment??=sync(e,timing)));
+        }
+        const at=Number(c.req.query('at'))||0;
+        let cues=data.cues;
         if(data.embedded&&e.folder){
           const path=join(e.folder,'embedded.srt'),offset=(e.first||0)*seconds;
-          const cues=existsSync(path)?parse(readFileSync(path,'utf8')).map(x=>({...x,start:x.start+offset,end:x.end+offset})):[];
-          return c.json({...data,cues});
+          cues=existsSync(path)?parse(readFileSync(path,'utf8')).map(x=>({...x,start:x.start+offset,end:x.end+offset})):[];
         }
-        return c.json(data);
+        const source=data.translated?(data.embedded?cues:data.source||[]):null;
+        if(source){
+          const out=translateLive(e,source,at);
+          if(out.failed)return c.json({...data,source:undefined,lang:data.from,translated:false,cues:source,note:'Translation failed. Showing the original.'});
+          return c.json({...data,source:undefined,cues:out.cues,pending:out.pending});
+        }
+        return c.json({...data,source:undefined,cues});
       }
       if(/^\d{1,5}\.ts$/.test(file))return c.body(new Uint8Array(await segment(e,parseInt(file))),200,{'Content-Type':'video/mp2t'});
       return c.notFound();

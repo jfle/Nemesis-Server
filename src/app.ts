@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { registerAiRoutes } from './ai/routes.js';
 import { AiService } from './ai/service.js';
+import { setTranslator } from './ai/shared.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerDevRoutes } from './auth/routes.dev.js';
 import { registerProfileRoutes } from './auth/routes.profiles.js';
@@ -224,6 +225,7 @@ export function buildApp(options: BuildAppOptions): App {
   // Seal keys saved before encryption was switched on; reads also seal lazily.
   ai.sealStoredKeys().catch(error => console.warn('Could not encrypt stored translation keys:', error));
   registerAiRoutes(app, ai);
+  setTranslator(ai);
   registerExportRoutes(app);
   registerReleasesRoutes(app);
   registerRealtimeRoutes(app);
