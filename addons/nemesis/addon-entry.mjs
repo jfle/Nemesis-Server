@@ -271,6 +271,24 @@ try {
     console.warn('[nemesis-addon] Could not work out a Home Assistant panel link for pairing; set pairing_url in the options');
   }
 
+  // DATA_ENCRYPTION_KEY: encrypts secrets stored in the database. Kept apart
+  // from token_secret so rotating the token secret never locks the data.
+  // Persisted next to the database, so a normal Home Assistant backup has both.
+  if (!process.env.DATA_ENCRYPTION_KEY) {
+    let dataKey = '';
+    try {
+      dataKey = readFileSync('/data/data_key', 'utf8').trim();
+    } catch {
+      dataKey = '';
+    }
+    if (!dataKey) {
+      dataKey = randomBytes(32).toString('base64url');
+      writeFileSync('/data/data_key', dataKey, { mode: 0o600 });
+      console.log('[nemesis-addon] Generated a data encryption key and persisted it to /data/data_key');
+    }
+    process.env.DATA_ENCRYPTION_KEY = dataKey;
+  }
+
   if (options.allow_insecure_config === true) {
     setIfUnset('NEMESIS_ALLOW_INSECURE_CONFIG', '1');
   }

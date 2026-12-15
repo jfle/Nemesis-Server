@@ -1,5 +1,6 @@
 import { parseJsonColumn, type Database } from '../db/types.js';
 import { badRequest } from '../util/errors.js';
+import { SecretBox, isSealed } from '../util/secretbox.js';
 
 export type ProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek';
 
@@ -79,12 +80,15 @@ function publicProvider(p: AiProvider) {
 export class AiService {
   private readonly shared: AiProvider[] | null;
   private readonly defaultProvider: AiProvider | null;
+  private readonly box: Promise<SecretBox> | null;
 
   constructor(private readonly db: Database, options: {
     deepseekApiKey?: string | null;
     deepseekModel?: string | null;
     translationProviders?: string | null;
+    dataEncryptionKey?: string | null;
   } = {}) {
+    this.box = options.dataEncryptionKey ? SecretBox.create(options.dataEncryptionKey) : null;
     this.shared = options.translationProviders ? readProviders(parseJsonColumn(options.translationProviders), 'server') : null;
     if (options.translationProviders && !this.shared?.length) {
       throw new Error('TRANSLATION_PROVIDERS must contain an ordered JSON array of valid providers.');
@@ -96,11 +100,77 @@ export class AiService {
     } : null;
   }
 
+  private context(profileId: string, providerId: unknown): string {
+    return `profile_translation:${profileId}:${String(providerId)}`;
+  }
+
+  /** Opens sealed keys in a stored provider list. Returns whether any plaintext key was found. */
+  private async open(profileId: string, raw: unknown): Promise<{ value: unknown; plaintext: boolean; failed: boolean }> {
+    if (!Array.isArray(raw)) return { value: raw, plaintext: false, failed: false };
+    const box = this.box ? await this.box : null;
+    let plaintext = false;
+    let failed = false;
+    const value: unknown[] = [];
+    for (const item of raw) {
+      if (!isProvider(item) || typeof item.key !== 'string' || !item.key) { value.push(item); continue; }
+      if (!isSealed(item.key)) { plaintext = true; value.push(item); continue; }
+      let key = '';
+      try {
+        if (!box) throw new Error('DATA_ENCRYPTION_KEY is not set');
+        key = await box.open(item.key, this.context(profileId, item.id));
+      } catch (error) {
+        failed = true;
+        // Never fail the whole request; the owner can enter the key again.
+        console.warn(`Could not decrypt a stored translation key (${error instanceof Error ? error.message : 'unknown error'})`);
+      }
+      value.push({ ...item, key });
+    }
+    return { value, plaintext, failed };
+  }
+
+  private async seal(profileId: string, providers: AiProvider[]): Promise<string> {
+    const box = this.box ? await this.box : null;
+    const sealed = await Promise.all(providers.map(async p => ({
+      ...p,
+      key: box && p.key ? await box.seal(p.key, this.context(profileId, p.id)) : p.key,
+    })));
+    return JSON.stringify(sealed);
+  }
+
   private async stored(profileId: string): Promise<AiProvider[]> {
     const row = await this.db.queryOne<{ providers: string }>(
       'SELECT providers FROM profile_translation WHERE profile_id = ?', [profileId],
     );
-    return readProviders(parseJsonColumn(row?.providers), 'profile');
+    const { value, plaintext, failed } = await this.open(profileId, parseJsonColumn(row?.providers));
+    const providers = readProviders(value, 'profile');
+    // Never rewrite a row holding a key we could not open: that would erase it for good.
+    if (plaintext && !failed && this.box) await this.save(profileId, providers);
+    return providers;
+  }
+
+  private async save(profileId: string, providers: AiProvider[]): Promise<void> {
+    await this.db.execute(
+      'INSERT INTO profile_translation (profile_id, providers) VALUES (?, ?) ON CONFLICT(profile_id) DO UPDATE SET providers = excluded.providers',
+      [profileId, await this.seal(profileId, providers)],
+    );
+  }
+
+  /** Encrypts every key still stored as plaintext. Safe to run on every start; returns the profiles changed. */
+  async sealStoredKeys(): Promise<number> {
+    if (!this.box) return 0;
+    const rows = await this.db.query<{ profile_id: string }>('SELECT profile_id FROM profile_translation');
+    let changed = 0;
+    for (const row of rows) {
+      const before = await this.db.queryOne<{ providers: string }>(
+        'SELECT providers FROM profile_translation WHERE profile_id = ?', [row.profile_id],
+      );
+      await this.stored(row.profile_id);
+      const after = await this.db.queryOne<{ providers: string }>(
+        'SELECT providers FROM profile_translation WHERE profile_id = ?', [row.profile_id],
+      );
+      if (before?.providers !== after?.providers) changed += 1;
+    }
+    return changed;
   }
 
   private available(p: AiProvider): boolean {
@@ -138,10 +208,7 @@ export class AiService {
       if (!candidate.key) candidate.key = previous.find(p => p.id === candidate.id)?.key ?? '';
       if (!candidate.key) throw badRequest('Enter an API key for each new provider.');
     }
-    await this.db.execute(
-      'INSERT INTO profile_translation (profile_id, providers) VALUES (?, ?) ON CONFLICT(profile_id) DO UPDATE SET providers = excluded.providers',
-      [profileId, JSON.stringify(providers)],
-    );
+    await this.save(profileId, providers);
     return this.summary(profileId, true);
   }
 

@@ -215,11 +215,15 @@ export function buildApp(options: BuildAppOptions): App {
   registerImportRoutes(app);
   registerMetadataRoutes(app);
   registerSettingsRoutes(app);
-  registerAiRoutes(app, new AiService(options.db, {
+  const ai = new AiService(options.db, {
     deepseekApiKey: options.config.deepseekApiKey,
     deepseekModel: options.config.deepseekModel,
     translationProviders: options.config.translationProviders,
-  }));
+    dataEncryptionKey: options.config.dataEncryptionKey,
+  });
+  // Seal keys saved before encryption was switched on; reads also seal lazily.
+  ai.sealStoredKeys().catch(error => console.warn('Could not encrypt stored translation keys:', error));
+  registerAiRoutes(app, ai);
   registerExportRoutes(app);
   registerReleasesRoutes(app);
   registerRealtimeRoutes(app);
