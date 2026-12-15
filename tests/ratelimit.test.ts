@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FixedWindowRateLimiter } from '../src/http/ratelimit.js';
+import { FixedWindowRateLimiter, clientAddress } from '../src/http/ratelimit.js';
 import { createTestContext, jsonRequest } from './helpers.js';
 
 test('fixed window limiter allows, denies and resets', () => {
@@ -158,4 +158,37 @@ test('the limiter can be disabled', async () => {
   } finally {
     await ctx.close();
   }
+});
+
+function fakeContext(headers: Record<string, string>, remoteAddress?: string) {
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  return {
+    req: { header: (name: string) => lower[name.toLowerCase()] },
+    env: { incoming: { socket: { remoteAddress } } },
+  } as unknown as Parameters<typeof clientAddress>[0];
+}
+
+test('ingress requests are counted per Home Assistant user, not per proxy', () => {
+  const viaSupervisor = (userId: string, peer = '172.30.32.2') =>
+    clientAddress(fakeContext({ 'x-remote-user-id': userId }, peer), false);
+
+  assert.equal(viaSupervisor('abc'), 'ha-user:abc');
+  assert.equal(viaSupervisor('def'), 'ha-user:def');
+  assert.equal(viaSupervisor('abc', '::ffff:172.30.32.2'), 'ha-user:abc');
+});
+
+test('a forged ingress user header from any other peer is ignored', () => {
+  const forged = clientAddress(fakeContext({ 'x-remote-user-id': 'abc' }, '192.168.1.50'), false);
+  assert.equal(forged, '192.168.1.50');
+
+  // Without TRUST_PROXY a spoofed X-Forwarded-For still changes nothing.
+  const spoofed = clientAddress(
+    fakeContext({ 'x-remote-user-id': 'abc', 'x-forwarded-for': '203.0.113.9' }, '192.168.1.50'),
+    false,
+  );
+  assert.equal(spoofed, '192.168.1.50');
+});
+
+test('the Supervisor proxy without a user header falls back to its own address', () => {
+  assert.equal(clientAddress(fakeContext({}, '172.30.32.2'), false), '172.30.32.2');
 });
