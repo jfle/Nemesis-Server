@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.2
+
+**Better audience-rating filters in Discover.** A rating filter now requires a much larger number of TMDB votes (for example 8+ needs 1,000 votes for a movie and 300 for a series; 7+ needs 500 / 150; 6+ needs 300 / 80), and "Highest rated" needs 1,000 movie votes or 300 series votes, so obscure titles with a handful of votes no longer appear as 8s. Theme and trending lists rank by a weighted score instead of a raw average.
+
+**Account > Profiles layout fixed.** Profile names no longer collapse into a vertical column; each profile shows its name, id and actions on separate wrapped rows.
+
 ## 1.11.1
 
 **The browser player no longer shows translation provider settings.** The provider list, the move up and down buttons, Remove, Add provider, the API key field and Save provider order are gone from the subtitle panel, because translation runs on the server and its providers are set in the add-on options or the console. The panel keeps "Choose subtitles" (the video's own and OpenSubtitles subtitles, used as they are or translated into Greek) and a short "Translate current subtitles" section with the target language and one button.

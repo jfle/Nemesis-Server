@@ -18,6 +18,7 @@ export interface MetadataSearchResult {
   background: string | null;
   overview: string | null;
   voteAverage: number | null;
+  voteCount: number | null;
   popularity: number | null;
 }
 
@@ -105,7 +106,7 @@ export class MetadataService {
       if(!trending){
         params.include_adult='false';
         params.sort_by=sort==='rating'?'vote_average.desc':sort==='newest'?date+'.desc':sort==='oldest'?date+'.asc':'popularity.desc';
-        const votes = Math.max(rating?(movie?50:30):0, sort==='rating'?(recent?20:movie?500:150):sort==='newest'?(recent?3:10):sort==='oldest'?20:0);
+        const votes = voteFloor(type, rating, sort, recent);
         if(votes) params['vote_count.gte']=String(votes);
         if(rating) params['vote_average.gte']=String(rating);
         if(genre) params.with_genres=genre;
@@ -124,8 +125,10 @@ export class MetadataService {
       const body = (theme || keyword) && !params.with_keywords ? null :
         await this.request(trending?'/trending/'+kind+'/week':'/discover/'+kind,params);
       const results: MetadataSearchResult[] = [];
+      const ratingVotes = rating ? voteFloor(type, rating, '', false) : 0;
       const add = (entry: MetadataSearchResult) => {
         if((lower && (entry.year||0)<lower) || (upper && (!entry.year||entry.year>upper)) || (entry.voteAverage||0)<rating) return;
+        if(ratingVotes && (entry.voteCount||0)<ratingVotes) return;
         if(!results.some(r=>r.tmdbId===entry.tmdbId)) results.push(entry);
       };
       if(theme && page===1) {
@@ -148,7 +151,7 @@ export class MetadataService {
         }
       } else mapped.forEach(add);
       if(theme || trending) {
-        if(sort==='rating') results.sort((a,b)=>(b.voteAverage||0)-(a.voteAverage||0));
+        if(sort==='rating') results.sort((a,b)=>weightedRating(b)-weightedRating(a));
         if(sort==='newest'||sort==='oldest') results.sort((a,b)=>((a.year||0)-(b.year||0))*(sort==='oldest'?1:-1));
       }
       return {results,pages:Math.min(500,numberValue(body?.total_pages)||1)};
@@ -418,8 +421,33 @@ function toSearchResult(record: TmdbRecord, mediaType: MediaType): MetadataSearc
     background: imageUrl(stringValue(record.backdrop_path), 'w1280'),
     overview: stringValue(record.overview),
     voteAverage: numberValue(record.vote_average),
+    voteCount: numberValue(record.vote_count),
     popularity: numberValue(record.popularity),
   };
+}
+
+/**
+ * Minimum TMDB vote count for an audience-rating filter. A plain vote_average
+ * threshold lets a handful of votes put obscure titles at 8+, so the floor
+ * grows with the requested rating and is stricter for movies than for series.
+ */
+function voteFloor(type: MediaType, rating: number, sort: string, recent: boolean): number {
+  const movie = type === 'movie';
+  let votes = 0;
+  if (rating >= 8) votes = movie ? 1000 : 300;
+  else if (rating >= 7) votes = movie ? 500 : 150;
+  else if (rating >= 6) votes = movie ? 300 : 80;
+  if (sort === 'rating') votes = Math.max(votes, recent ? 20 : movie ? 1000 : 300);
+  else if (sort === 'newest') votes = Math.max(votes, recent ? 3 : 10);
+  else if (sort === 'oldest') votes = Math.max(votes, 20);
+  return votes;
+}
+
+/** IMDb-style weighted score used to rank theme/trending lists by quality. */
+function weightedRating(entry: MetadataSearchResult): number {
+  const votes = entry.voteCount || 0, average = entry.voteAverage || 0;
+  const minimum = entry.mediaType === 'movie' ? 1000 : 300;
+  return votes > 0 ? (votes / (votes + minimum)) * average + (minimum / (votes + minimum)) * 6.5 : average;
 }
 
 function toDetails(record: TmdbRecord, mediaType: MediaType, fallbackId: string): MetadataDetails {
