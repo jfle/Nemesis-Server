@@ -95,37 +95,80 @@ async function audio(e:Media){
   }
   return result;
 }
-export async function captions(e:Media,download:Download){
+export type Source={url:string,lang:string,exact:boolean,score:number,label:string};
+export type Plan={lang?:string,cues:Cues,shift?:number,exact?:boolean,embedded?:boolean,translated?:boolean,
+  from?:string,source?:Cues,label?:string,step?:string};
+/** Lower-case words of a release name that say which file a subtitle was made for. */
+function words(name:string){return name.toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2&&!/^(mkv|mp4|avi|www|com)$/.test(x))}
+/** Made for this exact file: the OpenSubtitles hash matched, or the release name agrees on most of its words. */
+export function exactFor(filename:string,s:{hash:boolean,label:string}){
+  if(s.hash)return true;
+  const names=words(filename);
+  if(names.length<3)return false;
+  const label=s.label.toLowerCase();
+  return names.filter(x=>label.includes(x)).length>=Math.max(3,Math.ceil(names.length*0.7));
+}
+/** OpenSubtitles results for this stream, best match first (file hash, then release words). */
+export async function sources(e:Media,download:Download):Promise<Source[]>{
   const base='https://opensubtitles-v3.strem.io/subtitles/'+e.type+'/'+e.id;
   const hash=await fileHash(e.url,download).catch(()=>'');
   const extra=[hash,e.filename?'filename='+encodeURIComponent(e.filename):''].filter(Boolean).join('&');
   const [matched,catalog]=await Promise.all([extra?json(base+'/'+extra+'.json'):null,json(base+'.json')]);
-  const names=e.filename.toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2);
-  const pool=[...(matched?.subtitles||[]),...(catalog?.subtitles||[])].map((s:any)=>{
-    const label=[s.subtitleFileName,s.movieReleaseName,s.releaseGroup].join(' ').toLowerCase();
-    return {url:s.url,lang:language(s.lang),exact:!!hash&&s.m==='h',score:(hash&&s.m==='h'?500:0)+names.filter(x=>label.includes(x)).length};
-  }).sort((a,b)=>b.score-a.score);
-  const internal=e.tracks?.filter(t=>t.codec_type==='subtitle'&&['subrip','ass','webvtt','mov_text'].includes(t.codec_name))||[];
+  const names=words(e.filename||'');
   const seen=new Set<string>();
-  for(const lang of ['ell','eng','deu','fra']){
-    const native=internal.find(t=>language(t.tags?.language)===lang);
-    if(native&&native.index===(e as Media & {nativeIndex?:number}).nativeIndex)return {lang,embedded:true,exact:true,cues:[]};
-    let tries=0;
-    for(const s of pool){
-      if(s.lang!==lang||seen.has(s.url)||!s.url)continue;
-      if(++tries>3)break;
-      seen.add(s.url);
-      try{
-        const {bytes}=await download(s.url);
-        const cues=parse(bytes.toString('utf8'));
-        if(!cues.length)continue;
-        return {lang,cues,shift:0,exact:s.exact};
-      }catch{continue}
+  return [...(matched?.subtitles||[]),...(catalog?.subtitles||[])].filter((s:any)=>s?.url&&!seen.has(s.url)&&seen.add(s.url)).map((s:any)=>{
+    const label=[s.subtitleFileName,s.movieReleaseName,s.releaseGroup].filter(Boolean).join(' ');
+    const isHash=!!hash&&s.m==='h';
+    return {url:String(s.url),lang:language(String(s.lang||'')),label,exact:exactFor(e.filename||'',{hash:isHash,label}),
+      score:(isHash?500:0)+names.filter(x=>label.toLowerCase().includes(x)).length};
+  }).sort((a,b)=>Number(b.exact)-Number(a.exact)||b.score-a.score);
+}
+export const TEXT_CODECS=['subrip','ass','webvtt','mov_text'];
+export const LANGUAGE_NAMES:Record<string,string>={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian',por:'Portuguese',nld:'Dutch',rus:'Russian',tur:'Turkish'};
+/**
+ * The subtitle for a stream, in the same order as AtlasMedia Player 6.11.1:
+ * 1. Greek built into the video;
+ * 2. Greek from OpenSubtitles made for this exact file (hash or release name);
+ * 3. the video's own subtitles in another language, translated into Greek (their timing is the video's own);
+ * 4. other Greek from OpenSubtitles (checked against the dialogue);
+ * 5. the best OpenSubtitles subtitle in another language, translated into Greek (English first);
+ * 6. untranslated English as the last resort.
+ * [canTranslate]: a server translation provider is configured. The translation itself runs in streams.ts.
+ */
+export async function captions(e:Media,download:Download,canTranslate=false,target='ell'):Promise<Plan>{
+  const pool=await sources(e,download).catch(()=>[] as Source[]);
+  const internal=e.tracks?.filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name))||[];
+  const nativeIndex=(e as Media & {nativeIndex?:number}).nativeIndex;
+  const native=internal.find(t=>t.index===nativeIndex);
+  const nativeLang=native?language(native.tags?.language||'und'):undefined;
+  const fetchCues=async(s:Source)=>{try{const cues=parse((await download(s.url)).bytes.toString('utf8'));return cues.length>=5?cues:null}catch{return null}};
+  if(native&&nativeLang===target)return {lang:target,embedded:true,exact:true,cues:[],step:'embedded'};
+  for(const s of pool.filter(x=>x.lang===target&&x.exact).slice(0,3)){
+    const cues=await fetchCues(s);if(cues)return {lang:target,cues,shift:0,exact:true,label:s.label,step:'exact'};
+  }
+  if(native&&canTranslate&&nativeLang!=='und')return {lang:target,embedded:true,exact:true,translated:true,from:nativeLang,cues:[],step:'translate-embedded'};
+  for(const s of pool.filter(x=>x.lang===target&&!x.exact).slice(0,3)){
+    const cues=await fetchCues(s);if(cues)return {lang:target,cues,shift:0,exact:false,label:s.label,step:'online'};
+  }
+  if(canTranslate){
+    const order=['eng','deu','fra','spa','ita'];
+    const rank=(l:string)=>{const i=order.indexOf(l);return i<0?order.length:i};
+    const candidates=pool.filter(x=>x.lang!==target&&x.lang&&x.lang!=='und')
+      .sort((a,b)=>Number(b.exact)-Number(a.exact)||rank(a.lang)-rank(b.lang)||b.score-a.score).slice(0,4);
+    for(const s of candidates){
+      const cues=await fetchCues(s);
+      if(cues)return {lang:target,cues:[],source:cues,exact:s.exact,translated:true,from:s.lang,label:s.label,step:'translate-online'};
     }
   }
+  if(native&&nativeLang==='eng')return {lang:'eng',embedded:true,exact:true,cues:[],step:'fallback'};
+  for(const s of pool.filter(x=>x.lang==='eng').slice(0,3)){
+    const cues=await fetchCues(s);if(cues)return {lang:'eng',cues,shift:0,exact:s.exact,label:s.label,step:'fallback'};
+  }
+  if(native)return {lang:nativeLang,embedded:true,exact:true,cues:[],step:'fallback'};
   return {cues:[]};
 }
 export async function sync(e:Media,cues:Cues){
+  if(cues.length<32)return {shift:0,checked:false};
   const duration=e.duration||480;
   const ref=e.tracks?.find(t=>t.codec_type==='subtitle'&&['subrip','ass','webvtt','mov_text'].includes(t.codec_name)&&language(t.tags?.language)==='eng');
   const reference=await (ref?embedded(e,ref.index):audio(e)).catch(()=>[]);
