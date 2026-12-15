@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+
+**The browser player no longer shows translation provider settings.** The provider list, the move up and down buttons, Remove, Add provider, the API key field and Save provider order are gone from the subtitle panel, because translation runs on the server and its providers are set in the add-on options or the console. The panel keeps "Choose subtitles" (the video's own and OpenSubtitles subtitles, used as they are or translated into Greek) and a short "Translate current subtitles" section with the target language and one button.
+
 ## 1.11.0
 
 **The browser player finds Greek subtitles in the same order as AtlasMedia Player 6.11.1**: Greek built into the video; Greek from OpenSubtitles made for this exact file (hash or release name); the video's own subtitles in another language translated into Greek on the server while you watch; other Greek from OpenSubtitles, checked against the dialogue; the best OpenSubtitles subtitle in another language (English first) translated into Greek; and only then untranslated English. Translation uses the server's translation providers and starts at your playback position.
