@@ -1,3 +1,5 @@
+import { parseEncryptionKey } from './util/secretbox.js';
+
 export interface ServerConfig {
   /** HMAC secret for AtlasMedia access tokens. Must be at least 32 chars. */
   tokenSecret: string;
@@ -32,6 +34,11 @@ export interface ServerConfig {
   /** DeepSeek model used for subtitle translation. */
   deepseekModel: string;
   translationProviders?: string | null;
+  /**
+   * 32-byte base64url key that encrypts secrets stored in the database (profile
+   * translation API keys). Independent of `tokenSecret`. Null leaves them as before.
+   */
+  dataEncryptionKey?: string | null;
   /** Public Cinemeta catalog base URL (no credentials), used to decode Stremio watched bitfields on import. */
   cinemetaBaseUrl: string;
   /** Metadata cache lifetime in seconds. */
@@ -180,6 +187,9 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
     throw new Error('TOKEN_SECRET must be at least 32 characters (set NEMESIS_ALLOW_INSECURE_CONFIG=1 for local development)');
   }
 
+  const dataEncryptionKey = env.DATA_ENCRYPTION_KEY?.trim() ?? '';
+  if (dataEncryptionKey) parseEncryptionKey(dataEncryptionKey);
+
   return {
     tokenSecret: tokenSecret || 'dev-only-token-secret-not-for-production-use',
     accessTokenTtlSeconds: intFromEnv(env, 'ACCESS_TOKEN_TTL_SECONDS', DEFAULTS.accessTokenTtlSeconds),
@@ -194,6 +204,7 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
     deepseekApiKey: env.DEEPSEEK_API_KEY?.trim() || null,
     deepseekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
     translationProviders: env.TRANSLATION_PROVIDERS?.trim() || null,
+    dataEncryptionKey: dataEncryptionKey || null,
     cinemetaBaseUrl: (env.CINEMETA_BASE_URL?.trim() || DEFAULTS.cinemetaBaseUrl).replace(/\/+$/, ''),
     metadataCacheTtlSeconds: intFromEnv(env, 'METADATA_CACHE_TTL_SECONDS', DEFAULTS.metadataCacheTtlSeconds),
     continueWatchingDays: intFromEnv(env, 'CONTINUE_WATCHING_DAYS', DEFAULTS.continueWatchingDays),
@@ -240,6 +251,7 @@ export function describeConfig(
     publicBaseUrl: options.redactPublicUrl ? redactIngressToken(config.publicBaseUrl) : config.publicBaseUrl,
     metadata: config.tmdbReadToken || config.tmdbApiKey ? 'configured' : 'disabled',
     translation: (config.translationProviders || config.deepseekApiKey) ? 'configured' : 'disabled',
+    storedSecrets: config.dataEncryptionKey ? 'encrypted' : 'plaintext',
     cinemetaBaseUrl: config.cinemetaBaseUrl,
     importTmdbLookupLimit: config.tmdbReadToken || config.tmdbApiKey ? config.importTmdbLookupLimit : 0,
     rateLimit: config.rateLimitEnabled

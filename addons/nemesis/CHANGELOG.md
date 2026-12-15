@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**Stored provider keys are encrypted.** Translation API keys saved per profile are now encrypted in the database (AES-256-GCM) with a key the add-on generates once in `/data/data_key`. It is separate from `token_secret`, so existing logins and paired players keep working and rotating `token_secret` never affects it. Keys saved before are encrypted on the next start. Keep `/data` backed up together: without `data_key`, encrypted keys cannot be read and must be entered again.
+
 ## 1.10.0
 
 **Translation settings live on the server.** Provider API keys and their order are stored in the server database and applied to every client: the browser player and paired AtlasMedia players translate through the server and never receive a key. Set `translation_providers` in the options to fix an ordered list for every profile, or leave it empty and let a profile owner arrange the list in the web player.
