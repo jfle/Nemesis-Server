@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { AppContext, AppEnv } from './context.js';
+import { SUPERVISOR_INGRESS_IP } from './ingress.js';
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -84,6 +85,17 @@ export function clientAddress(c: AppContext, trustProxy: boolean): string {
   const cfAddress = c.req.header('cf-connecting-ip');
   if (cfAddress) return cfAddress.trim();
 
+  // Home Assistant ingress: every request reaches us from the Supervisor
+  // proxy, so the socket address is the same for all users. Supervisor strips
+  // any client-sent X-Remote-User-Id and sets its own, so it is trustworthy
+  // only when the TCP peer really is that proxy. Count per Home Assistant
+  // user instead of lumping everyone into one bucket.
+  const peer = socketAddress(c);
+  if (peer === SUPERVISOR_INGRESS_IP) {
+    const userId = c.req.header('x-remote-user-id')?.trim();
+    if (userId) return `ha-user:${userId}`;
+  }
+
   if (trustProxy) {
     const forwarded = c.req.header('x-forwarded-for');
     if (forwarded) {
@@ -94,8 +106,13 @@ export function clientAddress(c: AppContext, trustProxy: boolean): string {
     if (real) return real.trim();
   }
 
+  return socketAddress(c) ?? 'unknown';
+}
+
+function socketAddress(c: AppContext): string | undefined {
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
-  return env?.incoming?.socket?.remoteAddress ?? 'unknown';
+  const address = env?.incoming?.socket?.remoteAddress;
+  return address?.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address;
 }
 
 export interface RateLimitOptions {
