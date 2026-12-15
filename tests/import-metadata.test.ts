@@ -916,6 +916,7 @@ test('Discover authenticates, filters, paginates and caches movie and series cat
     assert.equal(calls[0]!.searchParams.get('with_genres'), '18');
     assert.equal(calls[0]!.searchParams.get('page'), '2');
     assert.equal(calls[0]!.searchParams.get('sort_by'), 'vote_average.desc');
+    assert.equal(calls[0]!.searchParams.get('vote_count.gte'), '300');
     assert.ok(calls[1]!.pathname.endsWith('/discover/movie'));
     await jsonRequest(ctx.app,path+'?catalog=greek&minRating=7&years=1990&sort=oldest&genre=28',{headers});
     const greek=calls[2]!.searchParams;
@@ -923,6 +924,7 @@ test('Discover authenticates, filters, paginates and caches movie and series cat
     assert.equal(greek.get('primary_release_date.lte'),'1999-12-31');
     assert.equal(greek.get('sort_by'),'primary_release_date.asc');
     assert.equal(greek.get('vote_average.gte'),'7');
+    assert.equal(greek.get('vote_count.gte'),'500');
     assert.equal(greek.get('with_original_language'),'el');
     await jsonRequest(ctx.app,path+'?type=series&catalog=service-8&region=GR&years=y2020',{headers});
     const provider=calls[3]!.searchParams;
@@ -931,5 +933,8 @@ test('Discover authenticates, filters, paginates and caches movie and series cat
     assert.equal(provider.get('watch_region'),'GR');
     await jsonRequest(ctx.app,path+'?type=series&catalog=trending&years=old',{headers});
     assert.ok(calls[4]!.pathname.endsWith('/trending/tv/week'));
+    await jsonRequest(ctx.app,path+'?type=movie&minRating=8',{headers});
+    assert.equal(calls[5]!.searchParams.get('vote_average.gte'),'8');
+    assert.equal(calls[5]!.searchParams.get('vote_count.gte'),'1000');
   } finally { await ctx.close(); }
 });
