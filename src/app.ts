@@ -322,4 +322,11 @@ const ENDPOINTS = {
     'POST /api/notifications/:notificationId/read',
   ],
   data: ['GET /api/export', 'GET /api/events'],
+  cast: [
+    'GET /api/cast/devices',
+    'GET /api/cast/status',
+    'POST /api/cast/start',
+    'POST /api/cast/subtitles',
+    'POST /api/cast/stop',
+  ],
 };

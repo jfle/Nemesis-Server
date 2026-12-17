@@ -11,7 +11,9 @@ const address = /^\/api\/player\/control\/(nemesis_[0-9a-f]{16})$/;
 
 // The app and Core share a private filesystem. The owner console can request maintenance only.
 // Paired Android clients on the home listener can only publish their own state and replies.
-export function attachControl(http: Server, path: string | undefined, authenticate: Authenticate, operations?: Operations, stateTimeout = 50000) {
+export type CastBridge = (request: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+export function attachControl(http: Server, path: string | undefined, authenticate: Authenticate, operations?: Operations, stateTimeout = 50000, cast?: CastBridge) {
   const players = new Map<string, Player>();
   const listeners = new Map<Socket, string>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024, perMessageDeflate: false });
@@ -36,6 +38,24 @@ export function attachControl(http: Server, path: string | undefined, authentica
       for (const line of lines) {
         try {
           const message = JSON.parse(line);
+          const castRequest: Record<string, unknown> | null = message.cast === 'string' ? { command: message.cast }
+            : message.cast && typeof message.cast === 'object' && !Array.isArray(message.cast) ? message.cast as Record<string, unknown>
+            : null;
+          if (castRequest) {
+            if (!cast) {
+              peer.end(JSON.stringify({ error: 'Casting is unavailable on this server.' }) + '\n');
+              return;
+            }
+            const playerId = typeof castRequest.player === 'string' ? castRequest.player : '';
+            const playerSession = players.get(playerId)?.session;
+            peer.removeAllListeners('data');
+            Promise.resolve(cast({ ...castRequest, ...(playerSession ? { authSessionId: playerSession } : {}) }))
+              .then(result => { if (!peer.destroyed) peer.end(JSON.stringify(result) + '\n'); })
+              .catch(error => {
+                if (!peer.destroyed) peer.end(JSON.stringify({ error: error instanceof Error ? error.message : 'Cast request failed.' }) + '\n');
+              });
+            return;
+          }
           const target = listeners.get(peer);
           if (!target) {
             if (message.list === true) {

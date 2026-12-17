@@ -13,6 +13,8 @@ export interface ServerConfig {
   devicePollIntervalSeconds: number;
   /** Public base URL used to build device verification links. */
   publicBaseUrl: string;
+  /** Home-network base URL that Cast devices can fetch (derived by the add-on). */
+  castBaseUrl?: string | null;
   /**
    * Optional page that pairing QR codes and links open instead of
    * `${publicBaseUrl}/device`. On Home Assistant this is the add-on's panel in
@@ -197,6 +199,7 @@ export function loadConfig(env: Record<string, string | undefined> = {}): Server
     deviceCodeTtlSeconds: intFromEnv(env, 'DEVICE_CODE_TTL_SECONDS', DEFAULTS.deviceCodeTtlSeconds),
     devicePollIntervalSeconds: intFromEnv(env, 'DEVICE_POLL_INTERVAL_SECONDS', DEFAULTS.devicePollIntervalSeconds),
     publicBaseUrl: (env.PUBLIC_BASE_URL?.trim() || DEFAULTS.publicBaseUrl).replace(/\/+$/, ''),
+    castBaseUrl: env.NEMESIS_LAN_URL?.trim().replace(/\/+$/, '') || env.CAST_BASE_URL?.trim().replace(/\/+$/, '') || null,
     pairingUrl: env.PAIRING_URL?.trim() || null,
     tmdbReadToken: env.TMDB_READ_TOKEN?.trim() || null,
     tmdbApiKey: env.TMDB_API_KEY?.trim() || null,

@@ -8,6 +8,8 @@ import re
 from datetime import datetime
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.components.media_player import (
     BrowseMedia,
     MediaClass,
@@ -18,8 +20,9 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.core import Event, HomeAssistant, ServiceResponse, State, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
@@ -39,10 +42,27 @@ PLAYBACK = {
 VOLUME_COMMANDS = {"volume_set", "volume_up", "volume_down", "mute"}
 
 
+CAST_SCHEMA = {
+    vol.Optional("device"): cv.string,
+    vol.Optional("media_id"): cv.string,
+    vol.Optional("position"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+}
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     """Create the media player for one paired AtlasMedia player."""
     connection: NemesisConnection = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([NemesisPlayer(entry, connection)])
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        "cast", CAST_SCHEMA, "async_cast", supports_response=SupportsResponse.OPTIONAL
+    )
+    platform.async_register_entity_service(
+        "stop_cast", {vol.Optional("session_id"): cv.string}, "async_stop_cast", supports_response=SupportsResponse.OPTIONAL
+    )
+    platform.async_register_entity_service(
+        "cast_devices", {}, "async_cast_devices", supports_response=SupportsResponse.OPTIONAL
+    )
 
 
 def _number(value: Any) -> float | None:
@@ -309,6 +329,54 @@ class NemesisPlayer(MediaPlayerEntity):
                 "Use an IMDb id like tt1219024, an episode id like tt1219024:1:1, or a nemesis://play/... link"
             )
         await self._command("play_media", id=media_id, type=kind)
+
+    @staticmethod
+    def _cast_reference(media_id: str) -> tuple[str, str]:
+        link = DEEP_LINK.fullmatch(media_id)
+        if link:
+            return link.group(1), link.group(2)
+        if CONTENT_ID.fullmatch(media_id):
+            return ("series" if ":" in media_id else "movie"), media_id
+        raise ServiceValidationError(
+            "Use an IMDb id like tt1219024, an episode id like tt1219024:1:1, or a nemesis://play/... link"
+        )
+
+    async def async_cast(
+        self, device: str | None = None, media_id: str | None = None, position: float | None = None
+    ) -> ServiceResponse:
+        """Cast the playing stream (or media_id) with subtitles to a Google Cast device."""
+        if media_id:
+            kind, target = self._cast_reference(media_id)
+        else:
+            target = self.media_content_id
+            if not self._active or not target:
+                raise HomeAssistantError(
+                    "Play a stream on the AtlasMedia player first, or pass a media id such as tt1219024."
+                )
+            kind = "series" if ":" in target else "movie"
+        if position is None:
+            position = float(self.media_position or 0)
+        request: dict[str, Any] = {
+            "player": self._player,
+            "id": target,
+            "type": kind,
+            "position": max(0.0, float(position)),
+            "title": self.media_title or "",
+        }
+        if device:
+            request["device"] = device
+        return await self._conn.cast_request("start", **request)
+
+    async def async_stop_cast(self, session_id: str | None = None) -> ServiceResponse:
+        """Stop casting started from this AtlasMedia player."""
+        request: dict[str, Any] = {"player": self._player}
+        if session_id:
+            request["session_id"] = session_id
+        return await self._conn.cast_request("stop", **request)
+
+    async def async_cast_devices(self) -> ServiceResponse:
+        """List the Google Cast devices found on the home network."""
+        return await self._conn.cast_request("devices", player=self._player)
 
     async def async_set_volume_level(self, volume: float) -> None:
         if self._volume_device:

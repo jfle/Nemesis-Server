@@ -11,7 +11,7 @@ import { lookup } from 'node:dns/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import ipaddr from 'ipaddr.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { captions, markers, sync, parse, sources, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
+import { captions, markers, sync, parse, sources, embeddedCues, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
 import { translator as sharedTranslator } from '../ai/shared.js';
 const translatorOf=()=>sharedTranslator();
 
@@ -51,21 +51,30 @@ export async function bounded(raw:string,range?:string,limit=2000000){
   for await(const buf of res){total+=buf.length;if(total>limit)throw Error();chunks.push(buf)}
   return {bytes:Buffer.concat(chunks),size:Number(res.headers['content-range']?.split('/')[1])};
 }
-function sourceServer(){
-  const server=createServer(async(req,res)=>{
-    const e=entries.get(req.url?.slice(1)||'');
-    if(!e){res.writeHead(404).end();return}
-    try{
-      const data=await request(e.url,req.headers.range);
-      for(const field of ['content-length','content-range','accept-ranges','content-type']){
-        if(data.headers[field])res.setHeader(field,data.headers[field]!);
-      }
-      res.statusCode=data.statusCode!;
-      res.on('close',()=>data.destroy());
-      data.on('error',()=>res.destroy());data.pipe(res);
-    }catch{res.writeHead(502).end()}
-  });
-  server.listen(0,'127.0.0.1');server.unref();return server;
+let sourcePortPromise:Promise<number>|null=null;
+function sourcePort(){
+  return sourcePortPromise??=(new Promise<number>((resolve,reject)=>{
+    const server=createServer(async(req,res)=>{
+      const e=entries.get(req.url?.slice(1)||'');
+      if(!e){res.writeHead(404).end();return}
+      try{
+        const data=await request(e.url,req.headers.range);
+        for(const field of ['content-length','content-range','accept-ranges','content-type']){
+          if(data.headers[field])res.setHeader(field,data.headers[field]!);
+        }
+        res.statusCode=data.statusCode!;
+        res.on('close',()=>data.destroy());
+        data.on('error',()=>res.destroy());data.pipe(res);
+      }catch{res.writeHead(502).end()}
+    });
+    server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{
+      const addr=server.address();
+      if(!addr||typeof addr==='string')reject(Error('Stream relay address unavailable'));
+      else resolve(addr.port);
+    });
+    server.unref();
+  }));
 }
 function probe(e:Entry){
   return e.probe??=(async()=>{
@@ -134,6 +143,45 @@ function score(label:string){
  * aggregator) manifest link from the add-on settings. The aggregator does the
  * combining and ranking; this server builds no provider links of its own.
  */
+type StreamCandidate={url:string,filename:string,score:number};
+async function streamCandidates(type:string,key:string):Promise<StreamCandidate[]>{
+  const providers=streamSource();
+  if(!providers.length)return [];
+  const groups=await Promise.all(providers.map(async manifest=>{
+    try{
+      const res=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+key+'.json',
+        {signal:AbortSignal.timeout(10500),redirect:'error'});
+      const a=(await res.json() as any).streams;
+      return Array.isArray(a)?a.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map(s=>{
+        const filename=String(s.behaviorHints?.filename||'');
+        return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' '))};
+      }):[];
+    }catch{return []}
+  }));
+  const out:StreamCandidate[]=[];const seen=new Set<string>();
+  for(const source of groups.flat().sort((a,b)=>b.score-a.score)){
+    if(seen.has(source.url))continue;
+    seen.add(source.url);out.push(source);
+  }
+  return out;
+}
+function addEntries(candidates:StreamCandidate[],key:string,type:string,profileId:string,port:number,limit:number){
+  const sources:string[]=[];
+  for(const source of candidates){
+    if(entries.size>=500||sources.length>=limit)break;
+    const t=token();sources.push(t);
+    entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+port+'/'+t,expires:Date.now()+900000,profile:profileId});
+  }
+  return sources;
+}
+export function closeEntry(ticket:string){
+  const e=entries.get(ticket);
+  if(e){clear(e);entries.delete(ticket)}
+}
+export function entryOpen(ticket:string){
+  const e=entries.get(ticket);
+  return !!e&&e.expires>=Date.now();
+}
 export function streamSource():string[]{
   let raw=(process.env.AIOSTREAMS_URL||'').trim();
   if(!raw)return [];
@@ -206,8 +254,63 @@ function choose(e:Entry,choice:string,translate:boolean){
     })();
   }
 }
+async function embeddedSubtitleCues(e:Entry){
+  if(e.nativeIndex===undefined)return [];
+  try{return await embeddedCues(e,e.nativeIndex)}catch{return []}
+}
+/**
+ * Resolves a title server-side for a Home Assistant cast: picks the best playable
+ * source, prepares the same subtitle plan as the browser/TV player and returns
+ * both as a new stream ticket plus WebVTT-ready cues.
+ */
+export async function prepareCastStream(profileId:string,input:{id:string,type?:string;position:number;title?:string}){
+  const raw=(input.id||'').trim();
+  const match=/^tt\d{1,10}(?::(\d{1,4}):(\d{1,5}))?$/.exec(raw);
+  if(!match)throw Error('Use an IMDb id like tt1219024, an episode id like tt1219024:1:2, or a nemesis://play/... link.');
+  const type=match[1]?'series':'movie';
+  const key=raw;
+  if(!streamSource().length)throw Error('Add your AIOStreams link in the AtlasMedia add-on settings to cast streams.');
+  const candidates=await streamCandidates(type,key);
+  if(!candidates.length)throw Error('No direct streams found for this title. Try again later.');
+  const port=await sourcePort();
+  const tokens=addEntries(candidates,key,type,profileId,port,6);
+  let chosen:Entry|undefined;
+  let chosenTicket='';
+  let succeeded=false;
+  try{
+    for(const t of tokens){
+      const e=entries.get(t)!;
+      try{await probe(e);chosen=e;chosenTicket=t;break}
+      catch{closeEntry(t)}
+    }
+    if(!chosen)throw Error('No playable stream responded. Try again later.');
+    const data=await(chosen.subtitle??=captions(chosen,bounded,await canTranslate(chosen)));
+    let cues=data.cues;
+    let lang=data.lang||'und';
+    if(data.translated){
+      const sourceCues=data.embedded?await embeddedSubtitleCues(chosen):(data.source||[]);
+      if(sourceCues.length){
+        const ai=translatorOf();
+        try{
+          if(!ai)throw Error();
+          const lines=await ai.translate(profileId,sourceCues.map(c=>c.text),'Greek',AbortSignal.timeout(105000));
+          cues=sourceCues.map((c,i)=>({...c,text:lines[i]??c.text}));lang='ell';
+        }catch{cues=sourceCues;lang=data.from||'eng'}
+      }else cues=sourceCues;
+    }else if(data.embedded&&!cues.length){
+      cues=await embeddedSubtitleCues(chosen);
+      lang=data.lang||lang;
+    }
+    succeeded=true;
+    return {ticket:chosenTicket,cues,lang,...(input.title?{title:input.title}:{})};
+  }finally{
+    for(const t of tokens){
+      if(!succeeded||t!==chosenTicket)closeEntry(t);
+    }
+  }
+}
 export function registerStreams(app:App){
-  const server=sourceServer();
+  void sourcePort().catch(()=>{});
   app.post('/api/web/play/:item',requireAuth(),async c=>{
     const {library,metadata}=c.get('services');
     const keyParam=c.req.param('item');
@@ -226,7 +329,6 @@ export function registerStreams(app:App){
     const key=type==='series'?id+':'+season+':'+episode:id;
     const providers=streamSource();
     if(!providers.length)return c.json({error:{message:'Add your AIOStreams link in the AtlasMedia add-on settings to play in the browser.'}},503);
-    const addr=server.address();if(!addr||typeof addr==='string')throw Error();
     if(probe){
       const available=async (target:string)=>{
         const checks=await Promise.all(providers.map(async manifest=>{
@@ -250,25 +352,9 @@ export function registerStreams(app:App){
       }
       return c.json({instant});
     }
-    const groups=await Promise.all(providers.map(async manifest=>{
-      try{
-        const res=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+key+'.json',
-          {signal:AbortSignal.timeout(10500),redirect:'error'});
-        const a=(await res.json() as any).streams;
-        return Array.isArray(a)?a.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map(s=>{
-          const filename=String(s.behaviorHints?.filename||'');
-          return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' '))};
-        }):[];
-      }catch{return []}
-    }));
-    const sources:string[]=[];const seen=new Set<string>();
-    for(const source of groups.flat().sort((a,b)=>b.score-a.score)){
-      if(seen.has(source.url))continue;
-      if(entries.size>=500||sources.length>=8)break;
-      seen.add(source.url);const t=token();
-      entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+addr.port+'/'+t,expires:Date.now()+900000,profile:c.get('auth').profileId});
-      sources.push(t);
-    }
+    const candidates=await streamCandidates(type,key);
+    const port=await sourcePort();
+    const sources=addEntries(candidates,key,type,c.get('auth').profileId,port,8);
     return c.json({sources});
   });
   app.get('/api/web/media/:ticket/:file',async c=>{
@@ -308,8 +394,7 @@ export function registerStreams(app:App){
     }catch{return c.json({error:{message:'Source unavailable'}},502)}
   });
   app.post('/api/web/close/:ticket',requireAuth(),c=>{
-    const t=c.req.param('ticket'),e=entries.get(t);
-    if(e){clear(e);entries.delete(t)}
+    closeEntry(c.req.param('ticket'));
     return c.json({ok:true});
   });
 }

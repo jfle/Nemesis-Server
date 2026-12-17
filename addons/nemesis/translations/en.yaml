@@ -44,3 +44,6 @@ configuration:
   ssl_keyfile:
     name: Private key file
     description: Private key for the certificate above, in the /ssl folder.
+  cast_devices:
+    name: Google Cast devices
+    description: Optional. Comma-separated IP addresses of Google Cast devices, or Name=IP entries, when automatic discovery cannot reach them (for example across VLANs). Leave empty to discover devices automatically on the home network.

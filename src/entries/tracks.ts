@@ -85,6 +85,12 @@ async function embedded(e:Media,index:number){
     '-map','0:'+index,'-t','480','-f','srt','pipe:1'],{timeout:22000,maxBuffer:1500000});
   return parse(stdout);
 }
+/** Extracts a whole embedded subtitle stream (used when casting to a device that needs a VTT file). */
+export async function embeddedCues(e:Media,index:number){
+  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-protocol_whitelist','tcp,http','-i',e.local,
+    '-map','0:'+index,'-f','srt','pipe:1'],{timeout:90000,maxBuffer:8*1024*1024});
+  return parse(stdout);
+}
 async function audio(e:Media){
   const {stderr}=await run(ffmpeg,['-nostdin','-hide_banner','-protocol_whitelist','tcp,http','-i',e.local,
     '-t','300','-vn','-sn','-af','silencedetect=n=-32dB:d=0.25','-f','null','-'],{timeout:22000,maxBuffer:1500000});

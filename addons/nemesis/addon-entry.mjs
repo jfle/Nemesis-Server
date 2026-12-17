@@ -211,6 +211,7 @@ try {
   setFromOption('DEEPSEEK_API_KEY', options.deepseek_api_key);
   setFromOption('TRANSLATION_PROVIDERS', options.translation_providers);
   setFromOption('PUBLIC_BASE_URL', options.public_base_url);
+  setFromOption('NEMESIS_CAST_DEVICES', options.cast_devices);
 
   // Ask Supervisor about this add-on and the host, so a fresh install needs
   // no hand-entered addresses. Nothing here is logged: the ingress path is a
@@ -243,6 +244,10 @@ try {
   // Home network address of the host (needs hassio_api for /network/info).
   const [network, core] = await Promise.all([supervisorGet('/network/info'), supervisorGet('/core/info')]);
   const lanIp = primaryIpv4(network);
+  if (lanIp) {
+    setIfUnset('NEMESIS_LAN_IP', lanIp);
+    setIfUnset('NEMESIS_LAN_URL', `http://${lanIp}:${hostPort(selfInfo, 8787)}`);
+  }
   if (!process.env.PUBLIC_BASE_URL && lanIp) {
     process.env.PUBLIC_BASE_URL = `http://${lanIp}:${hostPort(selfInfo, 8787)}`;
     console.log('[nemesis-addon] PUBLIC_BASE_URL set to the home network address of this Home Assistant host');

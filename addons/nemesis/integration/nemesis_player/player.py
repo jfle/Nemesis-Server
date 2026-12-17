@@ -139,6 +139,39 @@ class NemesisConnection:
             if future is not None and not future.done():
                 future.set_result(payload)
 
+    async def cast_request(self, command: str, timeout: float = 150, **data: Any) -> dict[str, Any]:
+        """One-shot cast request to AtlasMedia Server over the local Core socket."""
+        try:
+            reader, writer = await connect(self.hass)
+        except OSError as err:
+            raise HomeAssistantError("AtlasMedia Server is not reachable") from err
+        try:
+            writer.write((json.dumps({"cast": {"command": command, **data}}) + "\n").encode())
+            await writer.drain()
+            async with asyncio.timeout(timeout):
+                line = await reader.readline()
+        except TimeoutError as err:
+            raise HomeAssistantError("AtlasMedia Server did not answer the cast request in time") from err
+        except (OSError, ValueError) as err:
+            raise HomeAssistantError("AtlasMedia Server disconnected") from err
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+        if not line:
+            raise HomeAssistantError("AtlasMedia Server did not answer the cast request")
+        try:
+            result = json.loads(line)
+        except ValueError as err:
+            raise HomeAssistantError("AtlasMedia Server sent an invalid cast reply") from err
+        if not isinstance(result, dict):
+            raise HomeAssistantError("AtlasMedia Server sent an invalid cast reply")
+        if result.get("error"):
+            raise HomeAssistantError(str(result["error"]))
+        return result
+
     async def browse(self, folder: str, timeout: float = 25) -> dict[str, Any]:
         request = secrets.token_hex(16)
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()

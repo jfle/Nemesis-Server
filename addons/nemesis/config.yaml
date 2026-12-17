@@ -1,5 +1,5 @@
 name: AtlasMedia Server
-version: "1.11.2"
+version: "1.12.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.
@@ -49,6 +49,7 @@ options:
   public_port: 8788
   ssl_certfile: fullchain.pem
   ssl_keyfile: privkey.pem
+  cast_devices: ""
 schema:
   tmdb_read_token: password
   aiostreams_url: password?
@@ -65,4 +66,5 @@ schema:
   public_port: port
   ssl_certfile: str
   ssl_keyfile: str
+  cast_devices: str?
 

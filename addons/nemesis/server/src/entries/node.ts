@@ -1,7 +1,10 @@
 import { Operations } from '../homeassistant/operations.js';
 import { attachControl } from '../homeassistant/control.js';
 import { registerPlayerSource } from './player-source.js';
-import { registerStreams } from './streams.js';
+import { registerStreams, prepareCastStream, entryOpen, closeEntry } from './streams.js';
+import { registerCastRoutes } from './cast.js';
+import { CastDiscovery, localLanIp } from '../cast/discovery.js';
+import { CastManager } from '../cast/manager.js';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -69,6 +72,17 @@ async function main(): Promise<void> {
       app.get(path,c=>c.body(code,200,{'Content-Type':'application/javascript','Cache-Control':'private, max-age=3600'}));
     }
   }
+  const castDiscovery = new CastDiscovery(process.env);
+  const derivedLanUrl = localLanIp() ? `http://${localLanIp()}:${Number(process.env.PORT ?? 8787)}` : config.publicBaseUrl;
+  const castBaseUrl = config.castBaseUrl || derivedLanUrl;
+  const castManager = new CastManager({
+    discovery: castDiscovery,
+    baseUrl: () => castBaseUrl,
+    entryExists: entryOpen,
+    closeEntry,
+    prepareMedia: (profileId, input) => prepareCastStream(profileId, input),
+  });
+  registerCastRoutes(app, castManager);
   const port = Number(process.env.PORT ?? 8787);
   const hostname = process.env.HOST ?? '0.0.0.0';
 
@@ -122,7 +136,41 @@ async function main(): Promise<void> {
 
   const services = createServices(db, config);
   const controlPath = process.env.NEMESIS_HA_SOCKET;
-  const closeControl = attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token), operations);
+  const castBridge = async (request: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const command = typeof request.command === 'string' ? request.command : '';
+    if (command === 'devices') return { devices: await castManager.devices(request.refresh === true) };
+    const playerId = typeof request.player === 'string' ? request.player : '';
+    if (command === 'start') {
+      const authSessionId = typeof request.authSessionId === 'string' ? request.authSessionId : '';
+      if (!authSessionId) return { error: 'The AtlasMedia player is offline. Open it and try again.' };
+      const row = await services.db.queryOne<{ profile_id: string }>(
+        "SELECT profile_id FROM sessions WHERE id=? AND revoked_at IS NULL", [authSessionId]);
+      if (!row) return { error: 'The AtlasMedia player is not signed in.' };
+      try {
+        const session = await castManager.startFromMedia(row.profile_id, {
+          id: typeof request.id === 'string' ? request.id : '',
+          ...(typeof request.type === 'string' ? { type: request.type } : {}),
+          position: typeof request.position === 'number' && Number.isFinite(request.position) ? request.position : 0,
+          ...(typeof request.title === 'string' ? { title: request.title } : {}),
+          ...(typeof request.device === 'string' ? { device: request.device } : {}),
+          ...(playerId ? { playerId } : {}),
+        });
+        return { session };
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : 'Could not start casting.' };
+      }
+    }
+    if (command === 'stop') {
+      const sessionId = typeof request.sessionId === 'string' ? request.sessionId
+        : typeof request.session_id === 'string' ? request.session_id : undefined;
+      return castManager.stopForPlayer(playerId, sessionId);
+    }
+    if (command === 'status') {
+      return { sessions: playerId ? castManager.listForPlayer(playerId) : [] };
+    }
+    return { error: 'Unknown cast command.' };
+  };
+  const closeControl = attachControl(server as import('node:http').Server, controlPath, token => services.auth.authenticate(token), operations, undefined, castBridge);
   const backfillImdb = (): void => {
     void services.importer
       .backfillImdbIds(500)
@@ -153,6 +201,7 @@ async function main(): Promise<void> {
     clearInterval(housekeeping);
     if (certReload) clearInterval(certReload);
     publicServer?.close();
+    castManager.shutdown();
     closeControl?.();
     server.close(() => {
       void db.close().finally(() => process.exit(0));

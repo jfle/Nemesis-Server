@@ -1,0 +1,503 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { decodeCastMessage, encodeCastMessage, frameCastMessage, unframeCastMessages, type CastMessage } from '../src/cast/protocol.js';
+import { castLanguage, castLanguageName, normalizeCues, toWebVtt } from '../src/cast/vtt.js';
+import { devicesFromRecords, parseDnsResponse } from '../src/cast/mdns.js';
+import { CastDiscovery, parseConfiguredDevices, subnetHosts, type CastDevice } from '../src/cast/discovery.js';
+import { CastClient, type CastClientLike, type CastLoadOptions } from '../src/cast/client.js';
+import type { CastTransport } from '../src/cast/transport.js';
+import { CastError, CastManager } from '../src/cast/manager.js';
+import { registerCastRoutes } from '../src/entries/cast.js';
+import { attachControl } from '../src/homeassistant/control.js';
+import { createTestContext, seedAccount } from './helpers.js';
+import { WebSocket } from 'ws';
+import type { AuthContext } from '../src/types.js';
+
+class FakeTransport implements CastTransport {
+  sent: CastMessage[] = [];
+  private dataListeners: Array<(chunk: Buffer) => void> = [];
+  private closeListeners: Array<() => void> = [];
+  private errorListeners: Array<(error: Error) => void> = [];
+  connected = false;
+  closed = false;
+  responder?: (message: CastMessage, reply: (payload: Record<string, unknown>) => void) => void;
+
+  connect(): Promise<void> {
+    this.connected = true;
+    return Promise.resolve();
+  }
+  write(data: Buffer): void {
+    const { messages } = unframeCastMessages(data);
+    for (const message of messages) {
+      this.sent.push(message);
+      const payload = JSON.parse(message.payloadUtf8) as Record<string, unknown>;
+      this.responder?.(message, reply => {
+        queueMicrotask(() => this.emit({
+          sourceId: message.destinationId,
+          destinationId: message.sourceId,
+          namespace: message.namespace,
+          payloadUtf8: JSON.stringify(reply),
+        }));
+      });
+      if (message.namespace.endsWith('tp.heartbeat') && payload.type === 'PING') {
+        // Answer server heartbeats so tests do not accumulate work.
+        queueMicrotask(() => this.emit({
+          sourceId: message.destinationId,
+          destinationId: message.sourceId,
+          namespace: message.namespace,
+          payloadUtf8: JSON.stringify({ type: 'PONG' }),
+        }));
+      }
+    }
+  }
+  private emit(message: CastMessage): void {
+    if (this.closed) return;
+    const chunk = frameCastMessage(message);
+    for (const listener of this.dataListeners) listener(chunk);
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const listener of this.closeListeners) listener();
+  }
+  onData(listener: (chunk: Buffer) => void): void { this.dataListeners.push(listener); }
+  onClose(listener: () => void): void { this.closeListeners.push(listener); }
+  onError(listener: (error: Error) => void): void { this.errorListeners.push(listener); }
+}
+
+function standardResponder(seenMedia: Record<string, unknown>[] = []) {
+  return (message: CastMessage, reply: (payload: Record<string, unknown>) => void) => {
+    const payload = JSON.parse(message.payloadUtf8) as Record<string, unknown>;
+    const requestId = payload.requestId;
+    if (message.namespace === 'urn:x-cast:com.google.cast.receiver') {
+      if (payload.type === 'GET_STATUS') {
+        reply({ type: 'RECEIVER_STATUS', requestId, status: { applications: [] } });
+      } else if (payload.type === 'LAUNCH') {
+        reply({
+          type: 'RECEIVER_STATUS', requestId,
+          status: { applications: [{ appId: 'CC1AD845', sessionId: 'app-session', transportId: 'web-7', namespaces: [] }] },
+        });
+      }
+    } else if (message.namespace === 'urn:x-cast:com.google.cast.media') {
+      if (payload.type === 'LOAD') {
+        seenMedia.push(payload);
+        reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'BUFFERING' }] });
+      } else if (payload.type === 'STOP') {
+        reply({ type: 'MEDIA_STATUS', requestId, status: [] });
+      }
+    }
+  };
+}
+
+test('Cast protobuf and framing round-trip', () => {
+  const message = { sourceId: 'sender-0', destinationId: 'receiver-0', namespace: 'urn:x-cast:com.google.cast.receiver', payloadUtf8: '{"type":"GET_STATUS","requestId":1}' };
+  const encoded = encodeCastMessage(message);
+  assert.deepEqual(decodeCastMessage(encoded), message);
+  const framed = frameCastMessage(message);
+  assert.equal(framed.readUInt32BE(0), encoded.length);
+  const partial = Buffer.concat([framed, framed.subarray(0, 3)]);
+  const first = unframeCastMessages(partial);
+  assert.equal(first.messages.length, 1);
+  assert.deepEqual(first.messages[0], message);
+  assert.equal(first.rest.length, 3);
+  const rest = unframeCastMessages(Buffer.concat([first.rest, framed.subarray(3)]));
+  assert.equal(rest.messages.length, 1);
+  assert.equal(rest.rest.length, 0);
+});
+
+test('WebVTT conversion escapes text, normalizes cues and language codes', () => {
+  const cues = normalizeCues([
+    { start: -1, end: 2.5, text: 'Hello <b>world</b> & friends' },
+    { start: 4, end: 4, text: 'ignored' },
+    { start: 5, end: 6.25, text: '' },
+    { start: 3600, end: 3601.001, text: 'later\nline' },
+    'garbage',
+  ]);
+  assert.equal(cues.length, 2);
+  const vtt = toWebVtt(cues);
+  assert.ok(vtt.startsWith('WEBVTT\n\n'));
+  assert.ok(vtt.includes('00:00:00.000 --> 00:00:02.500\nHello &lt;b&gt;world&lt;/b&gt; &amp; friends'));
+  assert.ok(vtt.includes('01:00:00.000 --> 01:00:01.001\nlater\nline'));
+  assert.equal(toWebVtt([]), 'WEBVTT\n\n');
+  assert.equal(castLanguage('ell'), 'el');
+  assert.equal(castLanguage('eng'), 'en');
+  assert.equal(castLanguage('xx'), 'xx');
+  assert.equal(castLanguage(''), 'und');
+  assert.equal(castLanguageName('ell'), 'Greek');
+  assert.equal(castLanguageName('eng'), 'English');
+  assert.equal(castLanguageName(''), 'Subtitles');
+});
+
+test('mDNS reply parser discovers Google Cast devices with compressed names', () => {
+  const service = '_googlecast._tcp.local';
+  const instance = 'Living-Room-123._googlecast._tcp.local';
+  const host = 'living-room.local';
+  const encodeName = (name: string) => Buffer.concat([
+    ...name.split('.').map(label => {
+      const bytes = Buffer.from(label, 'utf8');
+      return Buffer.concat([Buffer.from([bytes.length]), bytes]);
+    }),
+    Buffer.from([0]),
+  ]);
+  const question = Buffer.concat([encodeName(service), Buffer.from([0, 12, 0, 1])]);
+  const records: Buffer[] = [];
+  const pointerTo = (offset: number) => Buffer.from([0xc0 | (offset >> 8), offset & 0xff]);
+  const serviceOffset = 12;
+  const instanceOffset = 12 + question.length + 2 + 10; // PTR record header is name pointer (2) + type/class/ttl/rdlen (10) + rdata
+  // PTR: _googlecast._tcp.local -> instance (expanded name in rdata)
+  {
+    const rdata = encodeName(instance);
+    const head = Buffer.alloc(10);
+    head.writeUInt16BE(12, 0); head.writeUInt16BE(1, 2); head.writeUInt32BE(120, 4); head.writeUInt16BE(rdata.length, 8);
+    records.push(pointerTo(serviceOffset), head, rdata);
+  }
+  // SRV: pointer to instance name; target host name
+  {
+    const target = encodeName(host);
+    const fixed = Buffer.alloc(6);
+    fixed.writeUInt16BE(8009, 4);
+    const rdata = Buffer.concat([fixed, target]);
+    const head = Buffer.alloc(10);
+    head.writeUInt16BE(33, 0); head.writeUInt16BE(0x8001, 2); head.writeUInt32BE(120, 4); head.writeUInt16BE(rdata.length, 8);
+    records.push(pointerTo(instanceOffset), head, rdata);
+  }
+  // TXT: pointer to instance name
+  {
+    const strings = ['id=abcdef0123456789', 'fn=Living Room TV', 'md=Chromecast'].map(text => {
+      const bytes = Buffer.from(text, 'utf8');
+      return Buffer.concat([Buffer.from([bytes.length]), bytes]);
+    });
+    const rdata = Buffer.concat(strings);
+    const head = Buffer.alloc(10);
+    head.writeUInt16BE(16, 0); head.writeUInt16BE(0x8001, 2); head.writeUInt32BE(120, 4); head.writeUInt16BE(rdata.length, 8);
+    records.push(pointerTo(instanceOffset), head, rdata);
+  }
+  // A: pointer to host name in SRV rdata? Re-encode host name for simplicity.
+  {
+    const rdata = Buffer.from([192, 168, 1, 50]);
+    const head = Buffer.alloc(10);
+    head.writeUInt16BE(1, 0); head.writeUInt16BE(0x8001, 2); head.writeUInt32BE(120, 4); head.writeUInt16BE(4, 8);
+    records.push(encodeName(host), head, rdata);
+  }
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(1, 4);
+  header.writeUInt16BE(records.length, 6);
+  const packet = Buffer.concat([header, question, ...records]);
+  const parsed = parseDnsResponse(packet);
+  const devices = devicesFromRecords(parsed);
+  assert.equal(devices.length, 1);
+  assert.deepEqual(devices[0], {
+    id: 'abcdef0123456789', name: 'Living Room TV', model: 'Chromecast', host: '192.168.1.50', port: 8009,
+  });
+});
+
+test('discovery merges mDNS, manual devices and caches results', async () => {
+  const calls: string[] = [];
+  let mdnsCalls = 0;
+  const mdnsDevice = { id: 'mdns-1', name: 'Kitchen Speaker', model: 'Google Nest Mini', host: '10.0.0.20', port: 8009 };
+  const discovery = new CastDiscovery({
+    NEMESIS_LAN_IP: '10.0.0.5',
+    NEMESIS_CAST_DEVICES: '10.0.0.30:8009',
+  }, {
+    scanSubnet: false,
+    mdns: async () => { mdnsCalls++; return [mdnsDevice]; },
+    probe: async (ip, port) => {
+      calls.push(`${ip}:${port}`);
+      return { id: 'manual-2', name: 'Eureka Name', model: 'Chromecast Ultra', host: ip, port: 8009 };
+    },
+    now: () => 1000,
+    cacheMs: 10000,
+  });
+  const first = await discovery.list();
+  assert.equal(mdnsCalls, 1);
+  assert.equal(first.length, 2);
+  assert.deepEqual(first.map(d => d.name), ['Eureka Name', 'Kitchen Speaker']);
+  assert.deepEqual((await discovery.list()).length, 2);
+  assert.equal(mdnsCalls, 1);
+  await discovery.list(true);
+  assert.equal(mdnsCalls, 2);
+  assert.deepEqual(parseConfiguredDevices('A=192.168.1.2, bad, 192.168.1.3:8009'), [
+    { name: 'A', host: '192.168.1.2', port: 8009 },
+    { host: '192.168.1.3', port: 8009 },
+  ]);
+  assert.equal(subnetHosts('192.168.1.10').length, 253);
+  assert.ok(!subnetHosts('192.168.1.10').includes('192.168.1.10'));
+});
+
+test('CastClient launches the Default Media Receiver and loads HLS with a WebVTT track', async () => {
+  const transport = new FakeTransport();
+  const seen: Record<string, unknown>[] = [];
+  transport.responder = standardResponder(seen);
+  const device: CastDevice = { id: 'd1', name: 'Living Room', model: 'Chromecast', host: '10.0.0.20', port: 8009 };
+  const client = new CastClient(device, { transport, timeoutMs: 3000, heartbeatMs: 60_000 });
+  const status = await client.load({
+    contentId: 'http://10.0.0.5:8787/api/web/media/ticket/index.m3u8',
+    contentType: 'application/vnd.apple.mpegurl',
+    title: 'Movie',
+    position: 12,
+    subtitles: { url: 'http://10.0.0.5:8787/api/cast/subtitles/abc.vtt', language: 'el', name: 'Greek' },
+  });
+  assert.equal(status.mediaSessionId, 9);
+  const namespaces = transport.sent.map(m => m.namespace);
+  assert.equal(transport.sent[0]!.namespace, 'urn:x-cast:com.google.cast.tp.connection');
+  assert.ok(namespaces.includes('urn:x-cast:com.google.cast.receiver'));
+  assert.ok(namespaces.includes('urn:x-cast:com.google.cast.media'));
+  const load = seen[0]!;
+  assert.equal(load.type, 'LOAD');
+  assert.equal(load.sessionId, 'app-session');
+  assert.equal(load.currentTime, 12);
+  assert.deepEqual(load.activeTrackIds, [1]);
+  const media = load.media as Record<string, any>;
+  assert.equal(media.contentId, 'http://10.0.0.5:8787/api/web/media/ticket/index.m3u8');
+  assert.equal(media.contentType, 'application/vnd.apple.mpegurl');
+  assert.equal(media.streamType, 'BUFFERED');
+  assert.equal(media.metadata.title, 'Movie');
+  assert.equal(media.tracks[0].type, 'TEXT');
+  assert.equal(media.tracks[0].subtype, 'SUBTITLES');
+  assert.equal(media.tracks[0].trackContentId, 'http://10.0.0.5:8787/api/cast/subtitles/abc.vtt');
+  assert.equal(media.tracks[0].trackContentType, 'text/vtt');
+  assert.equal(media.tracks[0].language, 'el');
+  assert.equal(media.tracks[0].name, 'Greek');
+  await client.stop();
+  const stop = transport.sent.find(m => m.namespace.endsWith('.media') && JSON.parse(m.payloadUtf8).type === 'STOP');
+  assert.ok(stop);
+  const stopPayload = JSON.parse(stop!.payloadUtf8);
+  assert.equal(stopPayload.mediaSessionId, 9);
+  assert.equal(stopPayload.sessionId, 'app-session');
+  client.close();
+  assert.equal(transport.closed, true);
+});
+
+class FakeCastClient implements CastClientLike {
+  onClosed?: () => void;
+  loaded: CastLoadOptions | null = null;
+  stopped = 0;
+  closed = false;
+  failWith?: Error;
+  async load(options: CastLoadOptions): Promise<Record<string, unknown>> {
+    this.loaded = options;
+    if (this.failWith) throw this.failWith;
+    return { mediaSessionId: 1 };
+  }
+  async stop(): Promise<void> { this.stopped++; }
+  close(): void { this.closed = true; }
+}
+
+function managerFixture() {
+  const clients: FakeCastClient[] = [];
+  const device: CastDevice = { id: 'd1', name: 'Living Room', model: 'Chromecast', host: '10.0.0.20', port: 8009 };
+  const closedTickets: string[] = [];
+  let prepared: { ticket: string; cues: Array<{ start: number; end: number; text: string }>; lang?: string; title?: string } | null = null;
+  const manager = new CastManager({
+    discovery: {
+      list: async () => [device],
+      find: async selector => {
+        if (!selector) return device;
+        const needle = selector.toLowerCase();
+        return needle === device.id || needle === device.host || needle.includes('living') ? device : undefined;
+      },
+    },
+    baseUrl: () => 'http://10.0.0.5:8787',
+    entryExists: ticket => ticket === 'ticket-1',
+    closeEntry: ticket => { closedTickets.push(ticket); },
+    prepareMedia: async (_profileId, input) => {
+      if (!prepared) throw new Error('nothing prepared');
+      return { ...prepared, ...(input.title ? { title: input.title } : {}) };
+    },
+    clientFactory: () => {
+      const client = new FakeCastClient();
+      clients.push(client);
+      return client;
+    },
+    now: () => new Date('2026-12-17T10:00:00Z'),
+    token: () => 'a'.repeat(48),
+  });
+  return {
+    manager, clients, closedTickets,
+    setPrepared(value: typeof prepared) { prepared = value; },
+  };
+}
+
+test('CastManager casts a browser ticket with subtitles, updates and stops it', async () => {
+  const { manager, clients, closedTickets } = managerFixture();
+  const session = await manager.startFromPlayer('profile-1', {
+    device: 'living', ticket: 'ticket-1', title: 'Movie', position: 30, lang: 'ell',
+    cues: [{ start: 1, end: 2, text: 'Γεια' }],
+  });
+  assert.equal(session.subtitle, true);
+  assert.equal(session.title, 'Movie');
+  assert.equal(session.device.name, 'Living Room');
+  assert.equal(clients.length, 1);
+  const loaded = clients[0]!.loaded!;
+  assert.equal(loaded.contentId, 'http://10.0.0.5:8787/api/web/media/ticket-1/index.m3u8');
+  assert.equal(loaded.contentType, 'application/x-mpegURL');
+  assert.equal(loaded.position, 30);
+  assert.equal(loaded.subtitles?.url, `http://10.0.0.5:8787/api/cast/subtitles/${'a'.repeat(48)}.vtt`);
+  assert.equal(loaded.subtitles?.language, 'el');
+  assert.equal(loaded.subtitles?.name, 'Greek');
+  const token = 'a'.repeat(48);
+  assert.match(manager.subtitleDocument(token) ?? '', /WEBVTT[\s\S]*00:00:01\.000 --> 00:00:02\.000\nΓεια/);
+  assert.deepEqual(manager.updateSubtitles('profile-1', session.id, [{ start: 3, end: 4, text: 'Updated' }]), { updated: true });
+  assert.match(manager.subtitleDocument(token) ?? '', /Updated/);
+  assert.throws(() => manager.updateSubtitles('other', session.id, []), CastError);
+  assert.equal(manager.list('profile-1').length, 1);
+  assert.equal(manager.list('other').length, 0);
+  await manager.stop('profile-1', session.id);
+  assert.equal(clients[0]!.stopped, 1);
+  assert.equal(clients[0]!.closed, true);
+  assert.equal(manager.subtitleDocument(token), null);
+  assert.equal(manager.list('profile-1').length, 0);
+  assert.deepEqual(closedTickets, []); // browser owns its ticket
+  manager.shutdown();
+});
+
+test('CastManager server-side HA cast prepares media with subtitles and cleans up owned tickets', async t => {
+  const fixture = managerFixture();
+  fixture.setPrepared({ ticket: 'ha-ticket', cues: [{ start: 0, end: 1, text: 'Sub' }], lang: 'ell', title: 'Episode' });
+  const session = await fixture.manager.startFromMedia('profile-1', {
+    id: 'tt0944947:1:2', type: 'series', position: 15, title: 'Episode title', playerId: 'nemesis_0123456789abcdef',
+  });
+  assert.equal(session.subtitle, true);
+  assert.equal(session.playerId, 'nemesis_0123456789abcdef');
+  assert.equal(fixture.clients[0]!.loaded!.contentId, 'http://10.0.0.5:8787/api/web/media/ha-ticket/index.m3u8');
+  assert.equal(fixture.manager.listForPlayer('nemesis_0123456789abcdef').length, 1);
+  const stopped = await fixture.manager.stopForPlayer('nemesis_0123456789abcdef');
+  assert.equal(stopped.stopped, 1);
+  assert.deepEqual(fixture.closedTickets, ['ha-ticket']);
+
+  // A failed load cleans up the prepared ticket and client.
+  const failedClients: FakeCastClient[] = [];
+  const failedClosed: string[] = [];
+  const failedManager = new CastManager({
+    discovery: {
+      list: async () => [{ id: 'd', name: 'TV', model: 'Chromecast', host: '10.0.0.2', port: 8009 }],
+      find: async () => ({ id: 'd', name: 'TV', model: 'Chromecast', host: '10.0.0.2', port: 8009 }),
+    },
+    baseUrl: () => 'http://10.0.0.5:8787',
+    closeEntry: ticket => { failedClosed.push(ticket); },
+    prepareMedia: async () => ({ ticket: 'ha-ticket-2', cues: [] }),
+    clientFactory: () => {
+      const client = new FakeCastClient();
+      client.failWith = new Error('LOAD_FAILED');
+      failedClients.push(client);
+      return client;
+    },
+  });
+  t.after(() => failedManager.shutdown());
+  await assert.rejects(() => failedManager.startFromMedia('profile-1', { id: 'tt1' }), /LOAD_FAILED/);
+  assert.deepEqual(failedClosed, ['ha-ticket-2']);
+  assert.equal(failedClients[0]!.closed, true);
+
+  // Missing devices and tickets produce user-facing errors.
+  const empty = new CastManager({
+    discovery: { list: async () => [], find: async () => undefined },
+    baseUrl: () => 'http://10.0.0.5:8787',
+  });
+  await assert.rejects(() => empty.startFromPlayer('p', { ticket: 'x' }), /No Google Cast devices/);
+  const noTicketManager = new CastManager({
+    discovery: { list: async () => [{ id: 'd', name: 'TV', model: 'Chromecast', host: '10.0.0.2', port: 8009 }], find: async () => ({ id: 'd', name: 'TV', model: 'Chromecast', host: '10.0.0.2', port: 8009 }) },
+    baseUrl: () => 'http://10.0.0.5:8787',
+    entryExists: () => false,
+  });
+  await assert.rejects(() => noTicketManager.startFromPlayer('p', { ticket: 'gone' }), /no longer open/);
+  empty.shutdown();
+  noTicketManager.shutdown();
+  fixture.manager.shutdown();
+});
+
+test('cast HTTP routes list devices, start/update/stop sessions and serve the VTT document', async t => {
+  const ctx = await createTestContext();
+  t.after(() => ctx.close());
+  const fixture = managerFixture();
+  t.after(() => fixture.manager.shutdown());
+  registerCastRoutes(ctx.app, fixture.manager);
+  const account = await seedAccount(ctx.services, ctx.config);
+
+  const unauth = await ctx.app.request('/api/cast/devices');
+  assert.equal(unauth.status, 401);
+
+  const devices = await (await ctx.app.request('/api/cast/devices', { headers: account.headers })).json() as any;
+  assert.equal(devices.devices[0].name, 'Living Room');
+
+  const start = await ctx.app.request('/api/cast/start', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      device: 'd1', ticket: 'ticket-1', title: 'Movie', position: 5, lang: 'ell',
+      cues: [{ start: 0, end: 1.5, text: 'Hello' }],
+    }),
+  });
+  assert.equal(start.status, 201);
+  const payload = await start.json() as any;
+  assert.equal(payload.session.subtitle, true);
+  const token = 'a'.repeat(48);
+  const subtitle = await ctx.app.request(`/api/cast/subtitles/${token}.vtt`);
+  assert.equal(subtitle.status, 200);
+  assert.equal(subtitle.headers.get('content-type'), 'text/vtt; charset=utf-8');
+  assert.match(await subtitle.text(), /Hello/);
+  assert.equal((await ctx.app.request('/api/cast/subtitles/nope.vtt')).status, 404);
+
+  const update = await ctx.app.request('/api/cast/subtitles', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id, cues: [{ start: 0, end: 1, text: 'Changed' }] }),
+  });
+  assert.equal(update.status, 200);
+  assert.deepEqual(await update.json(), { updated: true });
+  assert.match(await (await ctx.app.request(`/api/cast/subtitles/${token}.vtt`)).text(), /Changed/);
+
+  const status = await (await ctx.app.request('/api/cast/status', { headers: account.headers })).json() as any;
+  assert.equal(status.sessions.length, 1);
+  const stop = await ctx.app.request('/api/cast/stop', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id }),
+  });
+  assert.equal(stop.status, 200);
+  assert.equal((await ctx.app.request(`/api/cast/subtitles/${token}.vtt`)).status, 404);
+
+  const gone = await ctx.app.request('/api/cast/start', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ device: 'd1', ticket: 'missing', cues: [] }),
+  });
+  assert.equal(gone.status, 410);
+});
+
+test('local HA bridge handles one-shot cast requests and forwards the player session', { timeout: 8000 }, async t => {
+  const server = createServer();
+  const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\nemesis-cast-' + process.pid : join(tmpdir(), 'nemesis-cast-' + process.pid + '.sock');
+  const seen: Array<Record<string, unknown>> = [];
+  const stop = attachControl(server, endpoint, async token => {
+    if (token !== 'paired') throw Error();
+    return { sessionId: 'session-1', expiresAt: new Date(Date.now() + 60000).toISOString() } as AuthContext;
+  }, undefined, 900, async request => {
+    seen.push(request);
+    return { ok: true, command: request.command };
+  });
+  t.after(() => { stop(); server.close(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const id = 'nemesis_0123456789abcdef';
+  const local = connect(endpoint);
+  const input = createInterface({ input: local })[Symbol.asyncIterator]();
+  local.write(JSON.stringify({ cast: { command: 'start', player: id, id: 'tt1' } }) + '\n');
+  const reply = JSON.parse((await input.next()).value!);
+  assert.deepEqual(reply, { ok: true, command: 'start' });
+  assert.equal(seen[0]!.authSessionId, undefined);
+  local.destroy();
+
+  const device = new WebSocket('ws://127.0.0.1:' + addr.port + '/api/player/control/' + id, { headers: { Authorization: 'Bearer paired' } });
+  await once(device, 'open');
+  const second = connect(endpoint);
+  const secondInput = createInterface({ input: second })[Symbol.asyncIterator]();
+  second.write(JSON.stringify({ cast: { command: 'stop', player: id } }) + '\n');
+  await secondInput.next();
+  assert.equal(seen[1]!.authSessionId, 'session-1');
+  second.destroy();
+  device.close();
+});

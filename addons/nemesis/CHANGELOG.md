@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.0
+
+**Cast a stream with its subtitles to a Google Cast device.** While a stream is playing in the browser player (the Home Assistant panel, `/web-player` or the console), press **Cast**, choose one of the Google Cast devices found on the home network, and the same video and active subtitles (including the chosen subtitle, timing offset and translation so far) play on that device. The Cast button becomes **Stop casting**, and closing or switching streams stops the cast. Subtitles are sent as a WebVTT text track served by the server and refreshed as live translation or timing changes arrive.
+
+**Cast from Home Assistant.** The AtlasMedia Player integration adds three entity services on each `media_player` entity:
+
+- `nemesis_player.cast` casts the stream playing on the AtlasMedia player, with subtitles, to a Google Cast device. Leave `device` empty to use the first available device, or pass a friendly name/host; optional `media_id` and `position` cast a specific title or start point without relying on what is on the TV.
+- `nemesis_player.stop_cast` stops casting sessions started from that player.
+- `nemesis_player.cast_devices` lists the Google Cast devices found on the home network.
+
+For titles cast from Home Assistant the server resolves the same AIOStreams source and subtitle plan as the browser player (including server-side translation when needed). The integration must be updated in Home Assistant (restart Core once after the add-on update) to load version 3.1.0.
+
+**Cast device discovery** uses mDNS plus a home-network scan, so it also works from the add-on container without host networking. If devices are on another VLAN or discovery is blocked, list them in the optional `cast_devices` option (for example `192.168.1.9, Living Room=192.168.1.4`). Audio-only speakers appear in the list but cannot play video.
+
 ## 1.11.2
 
 **Better audience-rating filters in Discover.** A rating filter now requires a much larger number of TMDB votes (for example 8+ needs 1,000 votes for a movie and 300 for a series; 7+ needs 500 / 150; 6+ needs 300 / 80), and "Highest rated" needs 1,000 movie votes or 300 series votes, so obscure titles with a handful of votes no longer appear as 8s. Theme and trending lists rank by a weighted score instead of a raw average.

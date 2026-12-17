@@ -1,0 +1,48 @@
+cast:
+  name: Cast to Google Cast
+  description: Cast the stream playing on this AtlasMedia player, with its subtitles, to a Google Cast device.
+  target:
+    entity:
+      integration: nemesis_player
+      domain: media_player
+  fields:
+    device:
+      name: Cast device
+      description: Friendly name, host or id of the Google Cast device. Leave empty to use the first available device.
+      example: Living Room TV
+      selector:
+        text:
+    media_id:
+      name: Media id
+      description: Optional IMDb id (tt1219024), episode id (tt1219024:1:1) or nemesis://play/... link. Defaults to what the player is playing now.
+      example: tt1219024
+      selector:
+        text:
+    position:
+      name: Position
+      description: Start position in seconds. Defaults to the player's current position.
+      selector:
+        number:
+          min: 0
+          max: 43200
+          unit_of_measurement: s
+stop_cast:
+  name: Stop casting
+  description: Stop casting sessions started from this AtlasMedia player.
+  target:
+    entity:
+      integration: nemesis_player
+      domain: media_player
+  fields:
+    session_id:
+      name: Cast session
+      description: Optional session id returned by Cast to Google Cast. Leave empty to stop all sessions from this player.
+      selector:
+        text:
+cast_devices:
+  name: List Google Cast devices
+  description: Return the Google Cast devices found on the home network.
+  target:
+    entity:
+      integration: nemesis_player
+      domain: media_player

@@ -47,6 +47,7 @@ database and token secret live in the add-on's `/data` and are kept.
 | `public_host` | DynDNS name or static public IP for remote access. Empty (default) keeps AtlasMedia on the home network. |
 | `public_port` | External port players use from outside; your router forwards it to Home Assistant's port `8788`. Default `8788`. |
 | `ssl_certfile` / `ssl_keyfile` | Certificate and key in `/ssl` (Let's Encrypt / DuckDNS add-ons write `fullchain.pem` / `privkey.pem`). If they are missing, a self-signed certificate is generated once in `/data/tls` and players pin it. |
+| `cast_devices` | Optional. Comma-separated Google Cast device IPs (or `Name=IP[:port]`) when automatic discovery cannot reach them, e.g. on another VLAN. Leave empty to discover devices on the home network automatically. |
 
 Defaults on first start: port `8787`, database at
 `/data/nemesis.db` inside the add-on's persistent storage.
@@ -264,6 +265,28 @@ with an IMDb id such as `tt1219024`, or `tt1219024:1:2` for an episode).
 3. In **Settings → Devices & services → Add integration → AtlasMedia Player**, select your player. Existing entries reconnect automatically.
 
 The media player and its sensors use the paired LAN WebSocket and a local socket shared with Core. Its transport attribute reads **native**. No broker, extra port or Home Assistant token is needed. Older clients that only speak MQTT can still be controlled, but nothing in this add-on requires a broker.
+
+### Casting to Google Cast
+
+While a stream plays in the browser player, press **Cast** and pick a Google Cast device; the video and active subtitles (including offset and translation so far) play on that device. Closing the player or switching streams stops casting.
+
+The media player entity also has services:
+
+```yaml
+action: nemesis_player.cast
+target:
+  entity_id: media_player.living_room_tv
+data:
+  device: Living Room TV   # optional: first available device when empty
+  # media_id: tt1219024    # optional: defaults to what the player is playing
+  # position: 120          # optional
+```
+
+- `nemesis_player.cast` resolves the stream and subtitles on the server and starts it on the Google Cast device.
+- `nemesis_player.stop_cast` stops casts started from that player (optional `session_id`).
+- `nemesis_player.cast_devices` returns the Google Cast devices found on the home network.
+
+Discovery uses mDNS and a home-network scan. If your Cast devices are on another VLAN, set `cast_devices` in the add-on options. Restart Home Assistant Core once after updating the add-on so it loads integration version 3.1.0.
 
 Optional, per player (**Reconfigure**): an **Android TV remote** entity, so the
 media player can turn the TV box on and off, and another **media player** (the

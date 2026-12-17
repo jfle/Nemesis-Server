@@ -65,6 +65,10 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   automatic subtitle choice and timing correction, and intro and recap
   skipping with Undo. It streams through your AIOStreams link, set in the
   add-on's `aiostreams_url` option.
+- **Cast with subtitles** from the web player or the Home Assistant
+  `nemesis_player.cast` service to a Google Cast device on the home network.
+  The active subtitle track, timing offset and translation travel with the
+  video.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
   in the add-on's `deepseek_api_key` option, or list providers in
   `translation_providers` to fix their order. Every client translates

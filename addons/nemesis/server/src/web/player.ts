@@ -220,7 +220,8 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const series=item?.mediaType==='series';
   let engine,objectURL,trackURL,target,undoAt=null,skipped=false,last=0,started=false,loading=false;
   let queue=[],ticket='',segments=[],retryTimer,attempt=0,position=0;
-  let delay=0,autoCues=[],manual=false,adjusted=false,subTimer;
+  let delay=0,autoCues=[],manual=false,adjusted=false,subTimer,subLang='';
+  let castState=null,castTimer=null,castLastCues='';
   const subStatus=el('span',{class:'meta'});
   const next=button('Next source',()=>advance());
   const skipButton=button('Skip 90 s',()=>skip());
@@ -260,6 +261,23 @@ function playMedia(item, selectedSeason, selectedEpisode){
     track.mode='showing';
     for(const cue of Array.from(track.cues||[]))track.removeCue(cue);
     for(const c of autoCues)if(c.end+delay>0)track.addCue(new VTTCue(Math.max(0,c.start+delay),c.end+delay,c.text));
+    syncCastCues(false);
+  }
+  function activeCues(){
+    const local=video.querySelector('track')?.track;
+    const track=local&&local.mode==='showing'&&local.cues?.length?local
+      :video._autoTrack&&video._autoTrack.mode==='showing'?video._autoTrack:null;
+    if(!track||!track.cues)return [];
+    return Array.from(track.cues).filter(c=>c.endTime>0&&c.text&&c.text.trim())
+      .map(c=>({start:Math.max(0,c.startTime),end:c.endTime,text:c.text}));
+  }
+  function syncCastCues(force){
+    if(!castState)return;
+    const cues=activeCues();
+    const data=JSON.stringify(cues);
+    if(!force&&data===castLastCues)return;
+    castLastCues=data;
+    api('/api/cast/subtitles',{method:'POST',body:{sessionId:castState.id,cues,lang:subLang}}).catch(()=>{});
   }
   function shift(n){
     if(!autoCues.length)return;
@@ -276,6 +294,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     const at=Math.floor(video.currentTime||position||0);
     api(path+'captions?at='+at+(query?'&'+query:'')).then(r=>{
       if(id!==attempt||manual)return;
+      subLang=r.lang||subLang;
       if(r.embedded||r.pending)subTimer=setTimeout(()=>captionsFor(id,path,''),4000);
       const name=langName(r.lang);
       const how=r.translated?(r.embedded?' · translated from the built-in '+langName(r.from):' · translated from '+langName(r.from)+' (OpenSubtitles)')
@@ -308,7 +327,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       const o=await api(path+'subtitles');
       if(id!==attempt)return;
       const pick=(choice,translate,label)=>{
-        manual=false;adjusted=false;syncAsked=false;delay=0;autoCues=[];
+        manual=false;adjusted=false;syncAsked=false;delay=0;autoCues=[];subLang='';
         if(video._autoTrack)for(const cue of Array.from(video._autoTrack.cues||[]))video._autoTrack.removeCue(cue);
         video.querySelector('track')?.remove();
         subStatus.textContent=label+'…';
@@ -328,11 +347,12 @@ function playMedia(item, selectedSeason, selectedEpisode){
   }
   async function advance(){
     if(!video.isConnected)return;
+    stopCasting(true);
     if(started)position=video.currentTime;
     release();const id=attempt;video.onerror=null;video.onloadedmetadata=null;
     engine?.destroy();engine=null;video.pause();video.removeAttribute('src');video.load();
     if(video._autoTrack)video._autoTrack.mode='disabled';
-    segments=[];autoCues=[];started=false;delay=0;adjusted=false;syncAsked=false;choices.replaceChildren();
+    segments=[];autoCues=[];started=false;delay=0;adjusted=false;syncAsked=false;subLang='';choices.replaceChildren();
     ticket=queue.shift();next.hidden=!queue.length;
     if(!ticket){msg.textContent='No playable stream responded. Close and retry.';return}
     const path='/web/media/'+ticket+'/';
@@ -367,6 +387,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     api('/viewing/events',{method:'POST',body}).catch(e=>msg.textContent='Progress could not sync. '+e.message);
   }
   function stop(){
+    stopCasting(true);
     if(!video.ended)report('stop');
     started=false;target=null;video.pause();engine?.destroy();engine=null;
     video.removeAttribute('src');video.load();
@@ -432,11 +453,11 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(trackURL)URL.revokeObjectURL(trackURL);
     trackURL=URL.createObjectURL(new Blob([data],{type:'text/vtt'}));
     const track=el('track',{kind:'subtitles',label:'Subtitles',src:trackURL,default:true});
-    video.append(track);track.track.mode='showing';
+    video.append(track);track.track.mode='showing';syncCastCues(false);
   }
   subs.onchange=async()=>{
     if(!subs.files[0])return;
-    manual=true;if(video._autoTrack)video._autoTrack.mode='disabled';subStatus.textContent='Local subtitles';
+    manual=true;if(video._autoTrack)video._autoTrack.mode='disabled';subLang='';subStatus.textContent='Local subtitles';
     let data=(await subs.files[0].text()).trim();
     if(!data.startsWith('WEBVTT'))data='WEBVTT\n\n'+data.replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2');
     caption(data);
@@ -462,12 +483,60 @@ function playMedia(item, selectedSeason, selectedEpisode){
       msg.textContent='Translating '+cues.length+' lines on the server...';
       const result=await api('/ai/translate',{method:'POST',body:{lines:cues.map(c=>c.text),language:language.value.trim()}});
       if(!Array.isArray(result.lines)||result.lines.length!==cues.length)throw Error('Incomplete translation.');
-      cues.forEach((cue,i)=>cue.text=result.lines[i]);msg.textContent='Translation ready.';
+      cues.forEach((cue,i)=>cue.text=result.lines[i]);msg.textContent='Translation ready.';syncCastCues(false);
     }catch(e){msg.textContent='Could not translate. Original subtitles retained. '+e.message}
     finally{translate.disabled=false}
   });
+  const castStatus=el('span',{class:'meta'});
+  const castPanel=el('div',{class:'toolbar',style:'display:none'});
+  const castButton=button('Cast',()=>toggleCast());
+  function stopCasting(notifyServer){
+    clearInterval(castTimer);castTimer=null;
+    const current=castState;castState=null;castLastCues='';
+    castButton.textContent='Cast';castStatus.textContent='';castPanel.style.display='none';castButton.disabled=false;
+    if(current&&notifyServer!==false)return api('/api/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
+  }
+  async function loadCastDevices(refresh){
+    castPanel.replaceChildren(el('span',{class:'meta',text:'Finding Google Cast devices…'}));
+    try{
+      const data=await api('/api/cast/devices'+(refresh?'?refresh=1':''));
+      if(!castPanel.isConnected)return;
+      const devices=data.devices||[];
+      castPanel.replaceChildren(...(devices.length
+        ?devices.map(d=>button(d.name+(d.model&&d.model!=='Google Cast'?' · '+d.model:''),()=>startCast(d)))
+        :[el('span',{class:'meta',text:'No Google Cast devices found on this network.'})]),
+        button('Refresh',()=>loadCastDevices(true)));
+    }catch(e){
+      castPanel.replaceChildren(el('span',{class:'meta',text:e.message}),button('Retry',()=>loadCastDevices(true)));
+    }
+  }
+  function toggleCast(){
+    if(castState){stopCasting(true);return}
+    if(castPanel.style.display==='none'){castPanel.style.display='';loadCastDevices(false)}
+    else castPanel.style.display='none';
+  }
+  async function startCast(device){
+    const direct=url.value.trim();
+    if(!ticket&&!(/^https:\/\//i.test(direct))){msg.textContent='Play an AtlasMedia stream or enter an HTTPS video URL before casting.';castPanel.style.display='none';return}
+    const body={device:device.id,title:item?.title||'AtlasMedia',position:Number.isFinite(video.currentTime)?video.currentTime:0,lang:subLang,cues:activeCues()};
+    if(ticket)body.ticket=ticket;else body.url=direct;
+    castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Starting cast on '+device.name+'…';
+    try{
+      const result=await api('/api/cast/start',{method:'POST',body});
+      if(!video.isConnected){api('/api/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
+      castState=result.session;
+      castLastCues=JSON.stringify(body.cues);
+      castButton.textContent='Stop casting';
+      castStatus.textContent='Casting to '+result.session.device.name+(result.session.subtitle?' · with subtitles':' · no subtitles');
+      video.pause();
+      clearInterval(castTimer);
+      castTimer=setInterval(()=>syncCastCues(false),4000);
+    }catch(e){castStatus.textContent='';msg.textContent=e.message;castPanel.style.display=''}
+    finally{castButton.disabled=false}
+  }
   const card=openModal(el('div',null,modalHeader(item?.title||'Open media','Space · Play / pause     S · Skip 90 seconds'),
     el('div',{class:'modal-body'},video,msg,
+    el('div',{class:'toolbar'},castButton,castStatus),castPanel,
     item?el('div',{class:'toolbar'},next,subStatus,button('−0.5 s',()=>shift(-0.5)),button('+0.5 s',()=>shift(0.5))):null,
     item?null:el('div',{class:'toolbar'},url,button('Play URL',()=>load(null))),
     item?null:el('label',{class:'field'},'Local file',file),el('details',null,el('summary',{text:'Load other subtitles'}),subs),
@@ -475,7 +544,10 @@ function playMedia(item, selectedSeason, selectedEpisode){
     el('details',null,el('summary',{text:'Translate current subtitles'}),el('div',{class:'field'},aiStatus,el('label',{class:'field'},'Translate to',language),translate)),
     el('div',{class:'toolbar'},'Intro skip',mode,skipButton,undo)
     )),{dismissible:false});
-  const closeStream=()=>{if(ticket)fetch(apiUrl('/web/close/'+ticket),{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+state.token}}).catch(()=>{})};
+  const closeStream=()=>{
+    if(castState)fetch(apiUrl('/api/cast/stop'),{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},body:JSON.stringify({sessionId:castState.id})}).catch(()=>{});
+    if(ticket)fetch(apiUrl('/web/close/'+ticket),{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+state.token}}).catch(()=>{});
+  };
   window.addEventListener('pagehide',closeStream);
   document.addEventListener('keydown',keys);
   video.tabIndex=0;
