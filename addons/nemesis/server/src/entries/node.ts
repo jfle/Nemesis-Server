@@ -153,6 +153,7 @@ async function main(): Promise<void> {
           position: typeof request.position === 'number' && Number.isFinite(request.position) ? request.position : 0,
           ...(typeof request.title === 'string' ? { title: request.title } : {}),
           ...(typeof request.device === 'string' ? { device: request.device } : {}),
+          ...(typeof request.mode === 'string' ? { mode: request.mode } : {}),
           ...(playerId ? { playerId } : {}),
         });
         return { session };

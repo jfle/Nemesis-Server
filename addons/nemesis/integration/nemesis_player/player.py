@@ -139,7 +139,7 @@ class NemesisConnection:
             if future is not None and not future.done():
                 future.set_result(payload)
 
-    async def cast_request(self, command: str, timeout: float = 150, **data: Any) -> dict[str, Any]:
+    async def cast_request(self, command: str, timeout: float = 200, **data: Any) -> dict[str, Any]:
         """One-shot cast request to AtlasMedia Server over the local Core socket."""
         try:
             reader, writer = await connect(self.hass)

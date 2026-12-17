@@ -24,11 +24,22 @@ export interface CastLoadOptions {
   };
 }
 
+export interface CastMediaStatus {
+  mediaSessionId?: number;
+  playerState?: string;
+  currentTime?: number;
+  duration?: number;
+  playbackRate?: number;
+  idleReason?: string;
+}
+
 export interface CastClientLike {
   onClosed?: () => void;
   load(options: CastLoadOptions): Promise<Record<string, unknown>>;
   stop(): Promise<void>;
   close(): void;
+  getStatus?(): Promise<CastMediaStatus | null>;
+  seek?(position: number): Promise<void>;
 }
 
 export interface CastClientOptions {
@@ -169,8 +180,7 @@ export class CastClient implements CastClientLike {
         continue;
       }
       if (message.namespace === NS_MEDIA && payload.type === 'MEDIA_STATUS') {
-        const status = Array.isArray(payload.status) ? payload.status[0] as Record<string, unknown> | undefined : undefined;
-        if (status && typeof status.mediaSessionId === 'number') this.mediaSessionId = status.mediaSessionId;
+        this.applyMediaStatus(payload);
       }
       const requestId = typeof payload.requestId === 'number' ? payload.requestId : null;
       if (requestId !== null) {
@@ -309,6 +319,55 @@ export class CastClient implements CastClientLike {
     if (!status) throw new Error('The Cast device did not start playback.');
     if (typeof status.mediaSessionId === 'number') this.mediaSessionId = status.mediaSessionId;
     return status;
+  }
+
+  private applyMediaStatus(payload: Record<string, unknown>): CastMediaStatus | null {
+    const statuses = Array.isArray(payload.status) ? payload.status as Array<Record<string, unknown>> : [];
+    const status = statuses[0];
+    if (!status) return null;
+    if (typeof status.mediaSessionId === 'number') this.mediaSessionId = status.mediaSessionId;
+    const parsed: CastMediaStatus = {};
+    if (typeof status.mediaSessionId === 'number') parsed.mediaSessionId = status.mediaSessionId;
+    if (typeof status.playerState === 'string') parsed.playerState = status.playerState;
+    if (typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)) parsed.currentTime = status.currentTime;
+    if (typeof status.duration === 'number' && Number.isFinite(status.duration)) parsed.duration = status.duration;
+    if (typeof status.playbackRate === 'number') parsed.playbackRate = status.playbackRate;
+    if (typeof status.idleReason === 'string') parsed.idleReason = status.idleReason;
+    return parsed;
+  }
+
+  async getStatus(): Promise<CastMediaStatus | null> {
+    if (this.closed || !this.connected || !this.app) return null;
+    const response = await this.request(
+      NS_MEDIA,
+      this.app.transportId,
+      { type: 'GET_STATUS' },
+      message => message.type === 'MEDIA_STATUS',
+      3500,
+    );
+    return this.applyMediaStatus(response);
+  }
+
+  async seek(position: number): Promise<void> {
+    if (this.closed) throw new Error('The Cast connection is closed.');
+    const app = this.app;
+    if (!app || !this.connected || this.mediaSessionId === null) throw new Error('Nothing is playing on the Cast device.');
+    const payload: Record<string, unknown> = {
+      type: 'SEEK',
+      sessionId: app.sessionId,
+      mediaSessionId: this.mediaSessionId,
+      currentTime: Math.max(0, Number(position) || 0),
+      resumeState: 'PLAYBACK_START',
+    };
+    const response = await this.request(
+      NS_MEDIA,
+      app.transportId,
+      payload,
+      message => message.type === 'MEDIA_STATUS' || message.type === 'INVALID_REQUEST',
+      6000,
+    );
+    if (response.type === 'INVALID_REQUEST') throw new Error('The Cast device refused the seek.');
+    this.applyMediaStatus(response);
   }
 
   async stop(): Promise<void> {

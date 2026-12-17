@@ -280,9 +280,10 @@ data:
   device: Living Room TV   # optional: first available device when empty
   # media_id: tt1219024    # optional: defaults to what the player is playing
   # position: 120          # optional
+  # skip_mode: auto        # optional: auto, button or off
 ```
 
-- `nemesis_player.cast` resolves the stream and subtitles on the server and starts it on the Google Cast device.
+- `nemesis_player.cast` resolves the stream and subtitles on the server and starts it on the Google Cast device. Intro and recap skipping polls the Cast device's playback position and sends a Cast seek; subtitle sync alignment runs before casting (and the web player reloads the Cast media with the corrected WebVTT track when its sync/offset changes).
 - `nemesis_player.stop_cast` stops casts started from that player (optional `session_id`).
 - `nemesis_player.cast_devices` returns the Google Cast devices found on the home network.
 

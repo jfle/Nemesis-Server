@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+
+**Intro and recap skipping keeps working while casting.** Cast sessions now poll the Cast device's playback position (media `GET_STATUS`) and, in auto mode, send a Cast `SEEK` to the end of an intro/recap marker when playback enters it. The web player sends its loaded markers and intro-skip mode with the cast, and the **Skip** and **Undo** buttons control the Cast device while casting. Home Assistant casts fetch the episode markers server-side and default to auto skip; `nemesis_player.cast` accepts optional `skip_mode` (`auto`, `button`, `off`).
+
+**Subtitle resync reaches the Cast device.** When the web player's automatic sync check finds a timing offset (or you change the subtitle offset, choose another subtitle, load local subtitles, translate, or finish a live translation), the server applies the updated cues and LOADs the Cast media again at its current position with the new WebVTT track URL, so the Default Media Receiver actually picks it up. Home Assistant casts run the server-side subtitle sync alignment before the first `LOAD`, so non-exact online subtitles start with corrected timing.
+
 ## 1.12.0
 
 **Cast a stream with its subtitles to a Google Cast device.** While a stream is playing in the browser player (the Home Assistant panel, `/web-player` or the console), press **Cast**, choose one of the Google Cast devices found on the home network, and the same video and active subtitles (including the chosen subtitle, timing offset and translation so far) play on that device. The Cast button becomes **Stop casting**, and closing or switching streams stops the cast. Subtitles are sent as a WebVTT text track served by the server and refreshed as live translation or timing changes arrive.

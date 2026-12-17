@@ -221,11 +221,16 @@ function playMedia(item, selectedSeason, selectedEpisode){
   let engine,objectURL,trackURL,target,undoAt=null,skipped=false,last=0,started=false,loading=false;
   let queue=[],ticket='',segments=[],retryTimer,attempt=0,position=0;
   let delay=0,autoCues=[],manual=false,adjusted=false,subTimer,subLang='';
-  let castState=null,castTimer=null,castLastCues='';
+  let castState=null,castTimer=null,castLastCues='',castNeedsReload=false,castHadPending=false;
   const subStatus=el('span',{class:'meta'});
   const next=button('Next source',()=>advance());
   const skipButton=button('Skip 90 s',()=>skip());
-  const undo=button('Undo',()=>{if(undoAt!==null){video.currentTime=undoAt;undoAt=null;msg.textContent='';undo.hidden=true}});
+  const undo=button('Undo',()=>{
+    if(undoAt===null)return;
+    const back=undoAt;undoAt=null;msg.textContent='';undo.hidden=true;
+    if(castState){api('/api/cast/seek',{method:'POST',body:{sessionId:castState.id,position:back}}).catch(e=>msg.textContent=e.message);return}
+    video.currentTime=back;
+  });
   undo.hidden=true;
   const played=new Set();
   function release(){
@@ -274,14 +279,16 @@ function playMedia(item, selectedSeason, selectedEpisode){
   function syncCastCues(force){
     if(!castState)return;
     const cues=activeCues();
+    if(!cues.length)return;
     const data=JSON.stringify(cues);
-    if(!force&&data===castLastCues)return;
-    castLastCues=data;
-    api('/api/cast/subtitles',{method:'POST',body:{sessionId:castState.id,cues,lang:subLang}}).catch(()=>{});
+    const reload=castNeedsReload;
+    if(!force&&!reload&&data===castLastCues)return;
+    castLastCues=data;castNeedsReload=false;
+    api('/api/cast/subtitles',{method:'POST',body:{sessionId:castState.id,cues,lang:subLang,reload}}).catch(()=>{});
   }
   function shift(n){
     if(!autoCues.length)return;
-    adjusted=true;delay=Math.round((delay+n)*10)/10;showCues();subStatus.textContent='Offset '+delay+' s';
+    adjusted=true;delay=Math.round((delay+n)*10)/10;castNeedsReload=true;showCues();subStatus.textContent='Offset '+delay+' s';
   }
   const NAMES={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian'};
   const langName=(l)=>NAMES[l]||l||'Subtitles';
@@ -295,6 +302,9 @@ function playMedia(item, selectedSeason, selectedEpisode){
     api(path+'captions?at='+at+(query?'&'+query:'')).then(r=>{
       if(id!==attempt||manual)return;
       subLang=r.lang||subLang;
+      let pendingFinished=false;
+      if(r.pending)castHadPending=true;
+      else if(castHadPending){castHadPending=false;pendingFinished=true}
       if(r.embedded||r.pending)subTimer=setTimeout(()=>captionsFor(id,path,''),4000);
       const name=langName(r.lang);
       const how=r.translated?(r.embedded?' · translated from the built-in '+langName(r.from):' · translated from '+langName(r.from)+' (OpenSubtitles)')
@@ -303,6 +313,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
         subStatus.textContent=r.translated?'Translating to Greek from '+langName(r.from)+'…':r.embedded?name+how+' · waiting for dialogue':'No matching subtitles';
         return;
       }
+      if(pendingFinished)castNeedsReload=true;
       autoCues=r.cues;if(!adjusted&&!syncAsked)delay=r.shift||0;showCues();
       subStatus.textContent=name+how+(r.pending?' · translating…':'')+(r.note?' · '+r.note:'');
       if(!r.exact&&!syncAsked){
@@ -310,8 +321,9 @@ function playMedia(item, selectedSeason, selectedEpisode){
         subStatus.textContent+=' · checking sync…';
         api(path+'sync').then(result=>{
           if(id!==attempt||manual||adjusted)return;
-          delay=result.shift||0;
-          if(delay)showCues();
+          const previous=delay;delay=result.shift||0;
+          if(delay!==previous)castNeedsReload=true;
+          if(delay||delay!==previous)showCues();
           subStatus.textContent=subStatus.textContent.replace(' · checking sync…','')+(delay?' · synced '+delay+' s':' · original timing');
         }).catch(()=>{});
       }
@@ -327,7 +339,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       const o=await api(path+'subtitles');
       if(id!==attempt)return;
       const pick=(choice,translate,label)=>{
-        manual=false;adjusted=false;syncAsked=false;delay=0;autoCues=[];subLang='';
+        manual=false;adjusted=false;syncAsked=false;delay=0;autoCues=[];subLang='';castNeedsReload=true;
         if(video._autoTrack)for(const cue of Array.from(video._autoTrack.cues||[]))video._autoTrack.removeCue(cue);
         video.querySelector('track')?.remove();
         subStatus.textContent=label+'…';
@@ -352,7 +364,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     release();const id=attempt;video.onerror=null;video.onloadedmetadata=null;
     engine?.destroy();engine=null;video.pause();video.removeAttribute('src');video.load();
     if(video._autoTrack)video._autoTrack.mode='disabled';
-    segments=[];autoCues=[];started=false;delay=0;adjusted=false;syncAsked=false;subLang='';choices.replaceChildren();
+    segments=[];autoCues=[];started=false;delay=0;adjusted=false;syncAsked=false;subLang='';castHadPending=false;choices.replaceChildren();
     ticket=queue.shift();next.hidden=!queue.length;
     if(!ticket){msg.textContent='No playable stream responded. Close and retry.';return}
     const path='/web/media/'+ticket+'/';
@@ -424,8 +436,18 @@ function playMedia(item, selectedSeason, selectedEpisode){
   video.onplaying=()=>{clearTimeout(retryTimer);msg.textContent='';if(!started){started=true;report('start')}};
   video.onpause=()=>{if(!video.ended)report('pause')};
   video.onended=()=>report('finish');
-  function skip(){
+  async function skip(){
     if(mode.value==='off'||!Number.isFinite(video.duration))return;
+    if(castState){
+      const current=castState;
+      try{
+        const r=await api('/api/cast/skip',{method:'POST',body:{sessionId:current.id}});
+        if(castState!==current)return;
+        undoAt=r.from;undo.hidden=false;skipped=true;
+        msg.textContent=r.kind?'Skipped '+r.kind:'Skipped 90 seconds';
+      }catch(e){msg.textContent=e.message}
+      return;
+    }
     const part=segments.find(t=>video.currentTime>=t.start&&video.currentTime<t.end);
     undoAt=video.currentTime;undo.hidden=false;skipped=true;
     if(part)played.add(part.kind);
@@ -453,11 +475,13 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(trackURL)URL.revokeObjectURL(trackURL);
     trackURL=URL.createObjectURL(new Blob([data],{type:'text/vtt'}));
     const track=el('track',{kind:'subtitles',label:'Subtitles',src:trackURL,default:true});
-    video.append(track);track.track.mode='showing';syncCastCues(false);
+    video.append(track);track.track.mode='showing';
+    track.addEventListener('load',()=>syncCastCues(false));
+    syncCastCues(false);
   }
   subs.onchange=async()=>{
     if(!subs.files[0])return;
-    manual=true;if(video._autoTrack)video._autoTrack.mode='disabled';subLang='';subStatus.textContent='Local subtitles';
+    manual=true;if(video._autoTrack)video._autoTrack.mode='disabled';subLang='';castNeedsReload=true;subStatus.textContent='Local subtitles';
     let data=(await subs.files[0].text()).trim();
     if(!data.startsWith('WEBVTT'))data='WEBVTT\n\n'+data.replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2');
     caption(data);
@@ -483,7 +507,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       msg.textContent='Translating '+cues.length+' lines on the server...';
       const result=await api('/ai/translate',{method:'POST',body:{lines:cues.map(c=>c.text),language:language.value.trim()}});
       if(!Array.isArray(result.lines)||result.lines.length!==cues.length)throw Error('Incomplete translation.');
-      cues.forEach((cue,i)=>cue.text=result.lines[i]);msg.textContent='Translation ready.';syncCastCues(false);
+      cues.forEach((cue,i)=>cue.text=result.lines[i]);msg.textContent='Translation ready.';castNeedsReload=true;syncCastCues(true);
     }catch(e){msg.textContent='Could not translate. Original subtitles retained. '+e.message}
     finally{translate.disabled=false}
   });
@@ -492,7 +516,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const castButton=button('Cast',()=>toggleCast());
   function stopCasting(notifyServer){
     clearInterval(castTimer);castTimer=null;
-    const current=castState;castState=null;castLastCues='';
+    const current=castState;castState=null;castLastCues='';castNeedsReload=false;
     castButton.textContent='Cast';castStatus.textContent='';castPanel.style.display='none';castButton.disabled=false;
     if(current&&notifyServer!==false)return api('/api/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
   }
@@ -518,14 +542,14 @@ function playMedia(item, selectedSeason, selectedEpisode){
   async function startCast(device){
     const direct=url.value.trim();
     if(!ticket&&!(/^https:\/\//i.test(direct))){msg.textContent='Play an AtlasMedia stream or enter an HTTPS video URL before casting.';castPanel.style.display='none';return}
-    const body={device:device.id,title:item?.title||'AtlasMedia',position:Number.isFinite(video.currentTime)?video.currentTime:0,lang:subLang,cues:activeCues()};
+    const body={device:device.id,title:item?.title||'AtlasMedia',position:Number.isFinite(video.currentTime)?video.currentTime:0,lang:subLang,cues:activeCues(),markers:segments,mode:mode.value};
     if(ticket)body.ticket=ticket;else body.url=direct;
     castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Starting cast on '+device.name+'…';
     try{
       const result=await api('/api/cast/start',{method:'POST',body});
       if(!video.isConnected){api('/api/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
       castState=result.session;
-      castLastCues=JSON.stringify(body.cues);
+      castLastCues=JSON.stringify(body.cues);castNeedsReload=false;castHadPending=false;undoAt=null;undo.hidden=true;
       castButton.textContent='Stop casting';
       castStatus.textContent='Casting to '+result.session.device.name+(result.session.subtitle?' · with subtitles':' · no subtitles');
       video.pause();

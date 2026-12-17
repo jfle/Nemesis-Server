@@ -26,6 +26,19 @@ cast:
           min: 0
           max: 43200
           unit_of_measurement: s
+    skip_mode:
+      name: Intro skip mode
+      description: Auto skips recap/intro markers on the Cast device, button leaves skipping to the Skip control, off disables it. Defaults to auto.
+      default: auto
+      selector:
+        select:
+          options:
+            - label: "Auto skip"
+              value: "auto"
+            - label: "Skip button only"
+              value: "button"
+            - label: "Off"
+              value: "off"
 stop_cast:
   name: Stop casting
   description: Stop casting sessions started from this AtlasMedia player.

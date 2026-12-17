@@ -1,9 +1,24 @@
-/** Owns active Google Cast sessions, subtitle documents and their public URLs. */
+/** Owns active Google Cast sessions, subtitle documents, intro/recap skipping and their public URLs. */
 import { randomBytes } from 'node:crypto';
 import type { CastDevice } from './discovery.js';
 import type { CastClientLike } from './client.js';
 import { CastClient } from './client.js';
 import { normalizeCues, toWebVtt, castLanguage, castLanguageName, type Cue } from './vtt.js';
+
+export type SkipMode = 'auto' | 'button' | 'off';
+
+export interface CastMarker {
+  kind: string;
+  start: number;
+  end: number;
+}
+
+export interface CastSkipInfo {
+  kind?: string;
+  from: number;
+  to: number;
+  at: string;
+}
 
 export interface CastSessionView {
   id: string;
@@ -13,6 +28,8 @@ export interface CastSessionView {
   position: number;
   startedAt: string;
   playerId?: string;
+  skipMode: SkipMode;
+  lastSkip?: CastSkipInfo;
 }
 
 export interface PreparedCastMedia {
@@ -20,6 +37,7 @@ export interface PreparedCastMedia {
   cues: Cue[];
   lang?: string;
   title?: string;
+  markers?: CastMarker[];
 }
 
 export interface CastManagerDeps {
@@ -35,6 +53,8 @@ export interface CastManagerDeps {
   clientFactory?: (device: CastDevice) => CastClientLike;
   now?: () => Date;
   token?: () => string;
+  /** How often an auto-skip session polls the Cast device's playback position. */
+  pollMs?: number;
 }
 
 export class CastError extends Error {
@@ -50,6 +70,15 @@ interface InternalSession extends CastSessionView {
   ownsTicket: boolean;
   client: CastClientLike;
   subtitleToken?: string;
+  contentId: string;
+  contentType: string;
+  subtitleLang?: string;
+  subtitleName: string;
+  markers: CastMarker[];
+  played: Set<string>;
+  controller?: NodeJS.Timeout;
+  controllerBusy?: boolean;
+  reloading?: boolean;
 }
 
 type StartInput = {
@@ -60,6 +89,8 @@ type StartInput = {
   lang?: string;
   ticket?: string;
   url?: string;
+  markers?: unknown;
+  mode?: string;
 };
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -74,18 +105,40 @@ function mimeForUrl(raw: string): string | null {
   return 'video/mp4';
 }
 
+export function normalizeMarkers(input: unknown): CastMarker[] {
+  if (!Array.isArray(input)) return [];
+  const markers: CastMarker[] = [];
+  for (const raw of input.slice(0, 100)) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const item = raw as Record<string, unknown>;
+    const kind = typeof item.kind === 'string' ? item.kind.trim().slice(0, 32).toLowerCase() : '';
+    const start = Number(item.start);
+    const end = Number(item.end);
+    if (!kind || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (start < 0 || end <= start || end < 5 || end - start < 1 || end - start > 600) continue;
+    markers.push({ kind, start, end });
+  }
+  return markers.sort((a, b) => a.start - b.start).slice(0, 50);
+}
+
+function skipModeFrom(value: string | undefined): SkipMode {
+  return value === 'button' || value === 'off' ? value : 'auto';
+}
+
 export class CastManager {
   private readonly sessions = new Map<string, InternalSession>();
   private readonly subtitles = new Map<string, string>();
   private readonly now: () => Date;
   private readonly clientFactory: (device: CastDevice) => CastClientLike;
   private readonly token: () => string;
+  private readonly pollMs: number;
   private readonly cleanupTimer: NodeJS.Timeout;
 
   constructor(private readonly deps: CastManagerDeps) {
     this.now = deps.now ?? (() => new Date());
     this.clientFactory = deps.clientFactory ?? (device => new CastClient(device));
     this.token = deps.token ?? (() => randomBytes(24).toString('hex'));
+    this.pollMs = deps.pollMs ?? 1000;
     this.cleanupTimer = setInterval(() => this.sweep(), 60_000);
     this.cleanupTimer.unref?.();
   }
@@ -111,7 +164,9 @@ export class CastManager {
       subtitle: session.subtitle,
       position: session.position,
       startedAt: session.startedAt,
+      skipMode: session.skipMode,
       ...(session.playerId ? { playerId: session.playerId } : {}),
+      ...(session.lastSkip ? { lastSkip: session.lastSkip } : {}),
     };
   }
 
@@ -143,10 +198,22 @@ export class CastManager {
     return { token };
   }
 
+  private subtitleUrl(token: string): string {
+    return `${this.baseUrl()}/api/cast/subtitles/${token}.vtt`;
+  }
+
+  private clearRuntime(session: InternalSession): void {
+    if (session.controller) {
+      clearInterval(session.controller);
+      session.controller = undefined;
+    }
+    session.controllerBusy = false;
+  }
+
   private async loadSession(
     profileId: string,
     device: CastDevice,
-    input: { title: string; position: number; cues: Cue[]; lang?: string },
+    input: { title: string; position: number; cues: Cue[]; lang?: string; markers?: CastMarker[]; mode?: SkipMode },
     source: { contentId: string; contentType: string },
     ticket: string | undefined,
     ownsTicket: boolean,
@@ -156,6 +223,7 @@ export class CastManager {
     const subtitles = this.storeSubtitles(input.cues);
     const sessionId = `cast_${randomBytes(12).toString('hex')}`;
     const client = this.clientFactory(device);
+    const markers = normalizeMarkers(input.markers ?? []);
     const session: InternalSession = {
       id: sessionId,
       device: { id: device.id, name: device.name, model: device.model },
@@ -168,15 +236,24 @@ export class CastManager {
       ...(ticket ? { ticket } : {}),
       ownsTicket,
       client,
+      contentId: source.contentId,
+      contentType: source.contentType,
+      subtitleLang: input.lang,
+      subtitleName: castLanguageName(input.lang),
+      markers,
+      skipMode: input.mode ?? 'auto',
+      played: new Set<string>(),
       ...(subtitles ? { subtitleToken: subtitles.token } : {}),
     };
     const cleanupFailure = () => {
       if (subtitles) this.subtitles.delete(subtitles.token);
+      this.clearRuntime(session);
       try { client.close(); } catch { /* ignore */ }
       if (ownsTicket && ticket) this.deps.closeEntry?.(ticket);
     };
     client.onClosed = () => {
       if (this.sessions.get(sessionId) === session) {
+        this.clearRuntime(session);
         this.subtitles.delete(session.subtitleToken ?? '');
         if (ownsTicket && session.ticket) this.deps.closeEntry?.(session.ticket);
         this.sessions.delete(sessionId);
@@ -193,7 +270,7 @@ export class CastManager {
           subtitles: {
             url: `${base}/api/cast/subtitles/${subtitles.token}.vtt`,
             language: castLanguage(input.lang),
-            name: castLanguageName(input.lang),
+            name: session.subtitleName,
           },
         } : {}),
       });
@@ -203,7 +280,39 @@ export class CastManager {
       throw new CastError(message, 502);
     }
     this.sessions.set(sessionId, session);
+    if (session.markers.length && session.skipMode === 'auto') this.startController(session);
     return this.publicView(session);
+  }
+
+  private startController(session: InternalSession): void {
+    if (session.controller || !session.client.getStatus) return;
+    const tick = async () => {
+      if (this.sessions.get(session.id) !== session || session.reloading || session.controllerBusy) return;
+      session.controllerBusy = true;
+      try {
+        const status = await session.client.getStatus?.();
+        if (!status) return;
+        if (typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)) {
+          session.position = status.currentTime;
+        }
+        if (session.skipMode !== 'auto' || status.playerState !== 'PLAYING') return;
+        const position = typeof status.currentTime === 'number' ? status.currentTime : null;
+        if (position === null) return;
+        const part = session.markers.find(marker => position >= marker.start && position < marker.end - 0.3);
+        if (!part || session.played.has(part.kind) || !session.client.seek) return;
+        session.played.add(part.kind);
+        await session.client.seek(part.end);
+        session.position = part.end;
+        session.lastSkip = { kind: part.kind, from: position, to: part.end, at: this.now().toISOString() };
+      } catch {
+        // Playback-position polling is best effort; the next tick tries again.
+      } finally {
+        session.controllerBusy = false;
+      }
+    };
+    session.controller = setInterval(() => { void tick(); }, this.pollMs);
+    session.controller.unref?.();
+    void tick();
   }
 
   /** Starts casting a stream already opened by the browser web player. */
@@ -231,11 +340,23 @@ export class CastManager {
       throw new CastError('Play an AtlasMedia stream or an HTTPS video URL before casting.', 400);
     }
     const device = await this.chooseDevice(input.device);
-    return this.loadSession(profileId, device, { title, position, cues, lang: input.lang }, { contentId, contentType }, ticket, false);
+    return this.loadSession(
+      profileId,
+      device,
+      {
+        title, position, cues,
+        lang: input.lang,
+        markers: normalizeMarkers(input.markers),
+        mode: skipModeFrom(input.mode),
+      },
+      { contentId, contentType },
+      ticket,
+      false,
+    );
   }
 
   /** Resolves a title server-side (Home Assistant cast) and sends it to a Cast device. */
-  async startFromMedia(profileId: string, input: { id: string; type?: string; position?: number; title?: string; device?: string; playerId?: string }): Promise<CastSessionView> {
+  async startFromMedia(profileId: string, input: { id: string; type?: string; position?: number; title?: string; device?: string; playerId?: string; mode?: string }): Promise<CastSessionView> {
     if (!this.deps.prepareMedia) throw new CastError('Casting streams is unavailable on this server.', 503);
     const id = (input.id || '').trim();
     if (!id) throw new CastError('Play a title first, or pass a media id such as tt1219024.', 400);
@@ -263,6 +384,8 @@ export class CastManager {
         position,
         cues: normalizeCues(prepared.cues),
         lang: prepared.lang,
+        markers: normalizeMarkers(prepared.markers),
+        mode: skipModeFrom(input.mode),
       },
       { contentId: `${base}/api/web/media/${encodeURIComponent(prepared.ticket)}/index.m3u8`, contentType: 'application/x-mpegURL' },
       prepared.ticket,
@@ -271,17 +394,108 @@ export class CastManager {
     );
   }
 
-  /** Replaces the active WebVTT document (used while live subtitles/translation grow). */
-  updateSubtitles(profileId: string, sessionId: string, cuesInput: unknown): { updated: boolean } {
+  private requireSession(profileId: string, sessionId: string): InternalSession {
     const session = this.sessions.get(sessionId);
     if (!session || session.profileId !== profileId) throw new CastError('Casting session not found.', 404);
-    if (!session.subtitleToken) return { updated: false };
+    return session;
+  }
+
+  /**
+   * Replaces the active WebVTT document. When reload is requested (or subtitles
+   * did not exist yet), the receiver is LOADed again at the current position so
+   * it fetches the new track URL.
+   */
+  async updateSubtitles(
+    profileId: string,
+    sessionId: string,
+    cuesInput: unknown,
+    options: { reload?: boolean; lang?: string } = {},
+  ): Promise<{ updated: boolean; reloaded: boolean }> {
+    const session = this.requireSession(profileId, sessionId);
+    if (options.lang) {
+      session.subtitleLang = options.lang;
+      session.subtitleName = castLanguageName(options.lang);
+    }
     const cues = normalizeCues(cuesInput);
-    if (!cues.length) return { updated: false };
+    if (!cues.length) return { updated: false, reloaded: false };
     const vtt = toWebVtt(cues);
-    if (vtt === 'WEBVTT\n\n') return { updated: false };
-    this.subtitles.set(session.subtitleToken, vtt);
-    return { updated: true };
+    if (vtt === 'WEBVTT\n\n') return { updated: false, reloaded: false };
+    const needsReload = options.reload === true || !session.subtitleToken;
+    if (!needsReload && session.subtitleToken) {
+      this.subtitles.set(session.subtitleToken, vtt);
+      return { updated: true, reloaded: false };
+    }
+    const oldToken = session.subtitleToken;
+    const newToken = this.token();
+    this.subtitles.set(newToken, vtt);
+    const status = await session.client.getStatus?.().catch(() => null);
+    const position = status && typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)
+      ? status.currentTime : session.position;
+    session.reloading = true;
+    try {
+      await session.client.load({
+        contentId: session.contentId,
+        contentType: session.contentType,
+        title: session.title,
+        position,
+        autoplay: true,
+        subtitles: {
+          url: this.subtitleUrl(newToken),
+          language: castLanguage(session.subtitleLang),
+          name: session.subtitleName || 'Subtitles',
+        },
+      });
+    } catch (error) {
+      this.subtitles.delete(newToken);
+      const message = error instanceof Error && error.message ? error.message : 'Could not refresh subtitles on the Cast device.';
+      throw new CastError(message, 502);
+    } finally {
+      session.reloading = false;
+    }
+    if (oldToken && oldToken !== newToken) this.subtitles.delete(oldToken);
+    session.subtitleToken = newToken;
+    session.subtitle = true;
+    session.position = position;
+    return { updated: true, reloaded: true };
+  }
+
+  /** Skips the marker at the Cast device's current position, or 90 seconds when none matches. */
+  async skip(profileId: string, sessionId: string): Promise<{ skipped: boolean; kind?: string; from: number; to: number }> {
+    const session = this.requireSession(profileId, sessionId);
+    if (!session.client.seek) throw new CastError('This Cast session cannot seek.', 503);
+    const status = await session.client.getStatus?.().catch(() => null);
+    const from = status && typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)
+      ? status.currentTime : session.position;
+    const part = session.markers.find(marker => from >= marker.start && from < marker.end - 0.3);
+    const to = part ? part.end : from + 90;
+    if (part) session.played.add(part.kind);
+    try {
+      await session.client.seek(to);
+    } catch (error) {
+      if (part) session.played.delete(part.kind);
+      const message = error instanceof Error && error.message ? error.message : 'The Cast device could not seek.';
+      throw new CastError(message, 502);
+    }
+    session.position = to;
+    session.lastSkip = {
+      ...(part ? { kind: part.kind } : {}),
+      from, to, at: this.now().toISOString(),
+    };
+    return { skipped: true, ...(part ? { kind: part.kind } : {}), from, to };
+  }
+
+  async seek(profileId: string, sessionId: string, positionInput: number): Promise<{ position: number }> {
+    const session = this.requireSession(profileId, sessionId);
+    if (!session.client.seek) throw new CastError('This Cast session cannot seek.', 503);
+    const position = Math.max(0, Number(positionInput) || 0);
+    try {
+      await session.client.seek(position);
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : 'The Cast device could not seek.';
+      throw new CastError(message, 502);
+    }
+    session.position = position;
+    return { position };
   }
 
   subtitleDocument(token: string): string | null {
@@ -290,6 +504,7 @@ export class CastManager {
 
   private async stopSession(session: InternalSession, sendStop: boolean): Promise<void> {
     if (this.sessions.get(session.id) !== session) return;
+    this.clearRuntime(session);
     this.sessions.delete(session.id);
     if (session.subtitleToken) this.subtitles.delete(session.subtitleToken);
     try {
@@ -323,6 +538,7 @@ export class CastManager {
   shutdown(): void {
     clearInterval(this.cleanupTimer);
     for (const session of [...this.sessions.values()]) {
+      this.clearRuntime(session);
       this.sessions.delete(session.id);
       if (session.subtitleToken) this.subtitles.delete(session.subtitleToken);
       try { session.client.close(); } catch { /* ignore */ }

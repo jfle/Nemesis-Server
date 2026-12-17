@@ -287,6 +287,7 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
     const data=await(chosen.subtitle??=captions(chosen,bounded,await canTranslate(chosen)));
     let cues=data.cues;
     let lang=data.lang||'und';
+    let timing:typeof cues|null=null;
     if(data.translated){
       const sourceCues=data.embedded?await embeddedSubtitleCues(chosen):(data.source||[]);
       if(sourceCues.length){
@@ -297,12 +298,23 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
           cues=sourceCues.map((c,i)=>({...c,text:lines[i]??c.text}));lang='ell';
         }catch{cues=sourceCues;lang=data.from||'eng'}
       }else cues=sourceCues;
+      if(!data.embedded&&!data.exact&&data.source?.length)timing=data.source;
     }else if(data.embedded&&!cues.length){
       cues=await embeddedSubtitleCues(chosen);
       lang=data.lang||lang;
+    }else if(!data.embedded&&!data.exact&&cues.length){
+      timing=cues;
     }
+    if(timing&&timing.length&&cues.length){
+      try{
+        const alignment=await(chosen.alignment??=sync(chosen,timing));
+        const shift=alignment?.shift||0;
+        if(shift)cues=cues.map(c=>({...c,start:Math.max(0,c.start+shift),end:Math.max(0,c.end+shift)})).filter(c=>c.end>c.start+0.01);
+      }catch{/* keep original timing when alignment is unavailable */}
+    }
+    const cuts=chosen.duration?await markers(chosen.id,chosen.duration).catch(()=>[]):[];
     succeeded=true;
-    return {ticket:chosenTicket,cues,lang,...(input.title?{title:input.title}:{})};
+    return {ticket:chosenTicket,cues,lang,markers:cuts,...(input.title?{title:input.title}:{})};
   }finally{
     for(const t of tokens){
       if(!succeeded||t!==chosenTicket)closeEntry(t);

@@ -68,7 +68,8 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
 - **Cast with subtitles** from the web player or the Home Assistant
   `nemesis_player.cast` service to a Google Cast device on the home network.
   The active subtitle track, timing offset and translation travel with the
-  video.
+  video; intro/recap skipping and subtitle timing resync also control the Cast
+  session.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
   in the add-on's `deepseek_api_key` option, or list providers in
   `translation_providers` to fix their order. Every client translates

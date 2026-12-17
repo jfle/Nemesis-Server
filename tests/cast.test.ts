@@ -10,7 +10,7 @@ import { decodeCastMessage, encodeCastMessage, frameCastMessage, unframeCastMess
 import { castLanguage, castLanguageName, normalizeCues, toWebVtt } from '../src/cast/vtt.js';
 import { devicesFromRecords, parseDnsResponse } from '../src/cast/mdns.js';
 import { CastDiscovery, parseConfiguredDevices, subnetHosts, type CastDevice } from '../src/cast/discovery.js';
-import { CastClient, type CastClientLike, type CastLoadOptions } from '../src/cast/client.js';
+import { CastClient, type CastClientLike, type CastLoadOptions, type CastMediaStatus } from '../src/cast/client.js';
 import type { CastTransport } from '../src/cast/transport.js';
 import { CastError, CastManager } from '../src/cast/manager.js';
 import { registerCastRoutes } from '../src/entries/cast.js';
@@ -72,6 +72,7 @@ class FakeTransport implements CastTransport {
 }
 
 function standardResponder(seenMedia: Record<string, unknown>[] = []) {
+  let currentTime = 42;
   return (message: CastMessage, reply: (payload: Record<string, unknown>) => void) => {
     const payload = JSON.parse(message.payloadUtf8) as Record<string, unknown>;
     const requestId = payload.requestId;
@@ -87,7 +88,12 @@ function standardResponder(seenMedia: Record<string, unknown>[] = []) {
     } else if (message.namespace === 'urn:x-cast:com.google.cast.media') {
       if (payload.type === 'LOAD') {
         seenMedia.push(payload);
-        reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'BUFFERING' }] });
+        reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'BUFFERING', currentTime: payload.currentTime ?? 0 }] });
+      } else if (payload.type === 'GET_STATUS') {
+        reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'PLAYING', currentTime }] });
+      } else if (payload.type === 'SEEK') {
+        currentTime = Number(payload.currentTime) || 0;
+        reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'PLAYING', currentTime }] });
       } else if (payload.type === 'STOP') {
         reply({ type: 'MEDIA_STATUS', requestId, status: [] });
       }
@@ -264,6 +270,17 @@ test('CastClient launches the Default Media Receiver and loads HLS with a WebVTT
   assert.equal(media.tracks[0].trackContentType, 'text/vtt');
   assert.equal(media.tracks[0].language, 'el');
   assert.equal(media.tracks[0].name, 'Greek');
+  const statusBefore = await client.getStatus();
+  assert.equal(statusBefore?.playerState, 'PLAYING');
+  assert.equal(statusBefore?.currentTime, 42);
+  await client.seek(60);
+  const seekMessage = transport.sent.find(m => m.namespace.endsWith('.media') && JSON.parse(m.payloadUtf8).type === 'SEEK');
+  assert.ok(seekMessage);
+  const seekPayload = JSON.parse(seekMessage!.payloadUtf8);
+  assert.equal(seekPayload.mediaSessionId, 9);
+  assert.equal(seekPayload.sessionId, 'app-session');
+  assert.equal(seekPayload.currentTime, 60);
+  assert.equal((await client.getStatus())?.currentTime, 60);
   await client.stop();
   const stop = transport.sent.find(m => m.namespace.endsWith('.media') && JSON.parse(m.payloadUtf8).type === 'STOP');
   assert.ok(stop);
@@ -277,13 +294,22 @@ test('CastClient launches the Default Media Receiver and loads HLS with a WebVTT
 class FakeCastClient implements CastClientLike {
   onClosed?: () => void;
   loaded: CastLoadOptions | null = null;
+  loads: CastLoadOptions[] = [];
+  status: CastMediaStatus | null = { mediaSessionId: 1, playerState: 'PAUSED', currentTime: 0 };
+  seeks: number[] = [];
   stopped = 0;
   closed = false;
   failWith?: Error;
   async load(options: CastLoadOptions): Promise<Record<string, unknown>> {
     this.loaded = options;
+    this.loads.push(options);
     if (this.failWith) throw this.failWith;
     return { mediaSessionId: 1 };
+  }
+  async getStatus(): Promise<CastMediaStatus | null> { return this.status ? { ...this.status } : null; }
+  async seek(position: number): Promise<void> {
+    this.seeks.push(position);
+    if (this.status) this.status = { ...this.status, currentTime: position };
   }
   async stop(): Promise<void> { this.stopped++; }
   close(): void { this.closed = true; }
@@ -293,7 +319,9 @@ function managerFixture() {
   const clients: FakeCastClient[] = [];
   const device: CastDevice = { id: 'd1', name: 'Living Room', model: 'Chromecast', host: '10.0.0.20', port: 8009 };
   const closedTickets: string[] = [];
-  let prepared: { ticket: string; cues: Array<{ start: number; end: number; text: string }>; lang?: string; title?: string } | null = null;
+  let prepared: { ticket: string; cues: Array<{ start: number; end: number; text: string }>; lang?: string; title?: string; markers?: Array<{ kind: string; start: number; end: number }> } | null = null;
+  const tokens = ['a', 'b', 'c', 'd', 'e', 'f'].map(ch => ch.repeat(48));
+  let tokenIndex = 0;
   const manager = new CastManager({
     discovery: {
       list: async () => [device],
@@ -316,7 +344,8 @@ function managerFixture() {
       return client;
     },
     now: () => new Date('2026-12-17T10:00:00Z'),
-    token: () => 'a'.repeat(48),
+    token: () => tokens[tokenIndex++] ?? 'f'.repeat(48),
+    pollMs: 5,
   });
   return {
     manager, clients, closedTickets,
@@ -343,9 +372,9 @@ test('CastManager casts a browser ticket with subtitles, updates and stops it', 
   assert.equal(loaded.subtitles?.name, 'Greek');
   const token = 'a'.repeat(48);
   assert.match(manager.subtitleDocument(token) ?? '', /WEBVTT[\s\S]*00:00:01\.000 --> 00:00:02\.000\nΓεια/);
-  assert.deepEqual(manager.updateSubtitles('profile-1', session.id, [{ start: 3, end: 4, text: 'Updated' }]), { updated: true });
+  assert.deepEqual(await manager.updateSubtitles('profile-1', session.id, [{ start: 3, end: 4, text: 'Updated' }]), { updated: true, reloaded: false });
   assert.match(manager.subtitleDocument(token) ?? '', /Updated/);
-  assert.throws(() => manager.updateSubtitles('other', session.id, []), CastError);
+  await assert.rejects(() => manager.updateSubtitles('other', session.id, []), CastError);
   assert.equal(manager.list('profile-1').length, 1);
   assert.equal(manager.list('other').length, 0);
   await manager.stop('profile-1', session.id);
@@ -357,16 +386,123 @@ test('CastManager casts a browser ticket with subtitles, updates and stops it', 
   manager.shutdown();
 });
 
+async function waitFor(predicate: () => boolean, timeoutMs = 1000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail('timed out waiting for condition');
+}
+
+test('CastManager auto-skips markers on the Cast device and supports manual skip/seek', async t => {
+  const fixture = managerFixture();
+  t.after(() => fixture.manager.shutdown());
+  const session = await fixture.manager.startFromPlayer('profile-1', {
+    device: 'd1', ticket: 'ticket-1', title: 'Show', cues: [{ start: 0, end: 1, text: 'Line' }],
+    markers: [{ kind: 'intro', start: 0, end: 60 }], mode: 'auto',
+  });
+  assert.equal(session.skipMode, 'auto');
+  const client = fixture.clients[0]!;
+  client.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 12 };
+  await waitFor(() => client.seeks.length > 0);
+  assert.deepEqual(client.seeks, [60]);
+  const view = fixture.manager.list('profile-1')[0]!;
+  assert.equal(view.lastSkip?.kind, 'intro');
+  assert.equal(view.lastSkip?.from, 12);
+  assert.equal(view.lastSkip?.to, 60);
+  assert.equal(view.position, 60);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(client.seeks, [60]); // only skipped once
+
+  client.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 100 };
+  const manual = await fixture.manager.skip('profile-1', session.id);
+  assert.deepEqual(manual, { skipped: true, from: 100, to: 190 });
+  assert.deepEqual(client.seeks, [60, 190]);
+  await fixture.manager.seek('profile-1', session.id, 10);
+  assert.deepEqual(client.seeks, [60, 190, 10]);
+  assert.equal(fixture.manager.list('profile-1')[0]!.position, 10);
+});
+
+test('CastManager only auto-skips when the skip mode is auto', async t => {
+  const fixture = managerFixture();
+  t.after(() => fixture.manager.shutdown());
+  const session = await fixture.manager.startFromPlayer('profile-1', {
+    device: 'd1', ticket: 'ticket-1', title: 'Show', cues: [{ start: 0, end: 1, text: 'Line' }],
+    markers: [{ kind: 'intro', start: 0, end: 60 }], mode: 'button',
+  });
+  assert.equal(session.skipMode, 'button');
+  const client = fixture.clients[0]!;
+  client.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 12 };
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(client.seeks, []);
+  const part = await fixture.manager.skip('profile-1', session.id);
+  assert.deepEqual(part, { skipped: true, kind: 'intro', from: 12, to: 60 });
+});
+
+test('CastManager reloads Cast media at the current position when subtitles need resync', async t => {
+  const fixture = managerFixture();
+  t.after(() => fixture.manager.shutdown());
+  const session = await fixture.manager.startFromPlayer('profile-1', {
+    device: 'd1', ticket: 'ticket-1', title: 'Movie', lang: 'ell', cues: [{ start: 0, end: 1, text: 'Old' }],
+  });
+  const client = fixture.clients[0]!;
+  const firstLoad = client.loads[0]!;
+  assert.ok(firstLoad.subtitles?.url.includes('a'.repeat(48)));
+  client.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 120 };
+  const result = await fixture.manager.updateSubtitles('profile-1', session.id, [{ start: 1, end: 2, text: 'Shifted' }], { reload: true });
+  assert.deepEqual(result, { updated: true, reloaded: true });
+  assert.equal(client.loads.length, 2);
+  const secondLoad = client.loads[1]!;
+  assert.equal(secondLoad.contentId, firstLoad.contentId);
+  assert.equal(secondLoad.position, 120);
+  assert.notEqual(secondLoad.subtitles?.url, firstLoad.subtitles?.url);
+  assert.ok(secondLoad.subtitles?.url.includes('b'.repeat(48)));
+  assert.equal(fixture.manager.subtitleDocument('a'.repeat(48)), null);
+  assert.match(fixture.manager.subtitleDocument('b'.repeat(48)) ?? '', /Shifted/);
+  const view = fixture.manager.list('profile-1')[0]!;
+  assert.equal(view.subtitle, true);
+  assert.equal(view.position, 120);
+});
+
+test('CastManager attaches subtitles to a running cast that started without them', async t => {
+  const fixture = managerFixture();
+  t.after(() => fixture.manager.shutdown());
+  const session = await fixture.manager.startFromPlayer('profile-1', {
+    device: 'd1', ticket: 'ticket-1', title: 'Movie', lang: 'eng', cues: [],
+  });
+  assert.equal(session.subtitle, false);
+  const client = fixture.clients[0]!;
+  assert.equal(client.loads[0]!.subtitles, undefined);
+  client.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 30 };
+  const added = await fixture.manager.updateSubtitles('profile-1', session.id, [{ start: 0, end: 1, text: 'Late line' }], { reload: false });
+  assert.deepEqual(added, { updated: true, reloaded: true });
+  assert.equal(client.loads.length, 2);
+  assert.ok(client.loads[1]!.subtitles?.url.includes('a'.repeat(48)));
+  assert.equal(client.loads[1]!.position, 30);
+  assert.match(fixture.manager.subtitleDocument('a'.repeat(48)) ?? '', /Late line/);
+  assert.equal(fixture.manager.list('profile-1')[0]!.subtitle, true);
+
+  const updated = await fixture.manager.updateSubtitles('profile-1', session.id, [{ start: 0, end: 1, text: 'Later line' }], { reload: false });
+  assert.deepEqual(updated, { updated: true, reloaded: false });
+  assert.equal(client.loads.length, 2);
+  assert.match(fixture.manager.subtitleDocument('a'.repeat(48)) ?? '', /Later line/);
+});
+
 test('CastManager server-side HA cast prepares media with subtitles and cleans up owned tickets', async t => {
   const fixture = managerFixture();
-  fixture.setPrepared({ ticket: 'ha-ticket', cues: [{ start: 0, end: 1, text: 'Sub' }], lang: 'ell', title: 'Episode' });
+  fixture.setPrepared({ ticket: 'ha-ticket', cues: [{ start: 0, end: 1, text: 'Sub' }], lang: 'ell', title: 'Episode', markers: [{ kind: 'recap', start: 0, end: 30 }] });
   const session = await fixture.manager.startFromMedia('profile-1', {
     id: 'tt0944947:1:2', type: 'series', position: 15, title: 'Episode title', playerId: 'nemesis_0123456789abcdef',
   });
   assert.equal(session.subtitle, true);
   assert.equal(session.playerId, 'nemesis_0123456789abcdef');
+  assert.equal(session.skipMode, 'auto');
   assert.equal(fixture.clients[0]!.loaded!.contentId, 'http://10.0.0.5:8787/api/web/media/ha-ticket/index.m3u8');
   assert.equal(fixture.manager.listForPlayer('nemesis_0123456789abcdef').length, 1);
+  fixture.clients[0]!.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 5 };
+  await waitFor(() => fixture.clients[0]!.seeks.length > 0);
+  assert.deepEqual(fixture.clients[0]!.seeks, [30]);
   const stopped = await fixture.manager.stopForPlayer('nemesis_0123456789abcdef');
   assert.equal(stopped.stopped, 1);
   assert.deepEqual(fixture.closedTickets, ['ha-ticket']);
@@ -447,8 +583,22 @@ test('cast HTTP routes list devices, start/update/stop sessions and serve the VT
     body: JSON.stringify({ sessionId: payload.session.id, cues: [{ start: 0, end: 1, text: 'Changed' }] }),
   });
   assert.equal(update.status, 200);
-  assert.deepEqual(await update.json(), { updated: true });
+  assert.deepEqual(await update.json(), { updated: true, reloaded: false });
   assert.match(await (await ctx.app.request(`/api/cast/subtitles/${token}.vtt`)).text(), /Changed/);
+
+  fixture.clients[0]!.status = { mediaSessionId: 1, playerState: 'PLAYING', currentTime: 10 };
+  const skipped = await ctx.app.request('/api/cast/skip', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id }),
+  });
+  assert.equal(skipped.status, 200);
+  assert.deepEqual(await skipped.json(), { skipped: true, from: 10, to: 100 });
+  const sought = await ctx.app.request('/api/cast/seek', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id, position: 12 }),
+  });
+  assert.equal(sought.status, 200);
+  assert.deepEqual(await sought.json(), { position: 12 });
 
   const status = await (await ctx.app.request('/api/cast/status', { headers: account.headers })).json() as any;
   assert.equal(status.sessions.length, 1);

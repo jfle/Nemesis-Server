@@ -46,6 +46,7 @@ CAST_SCHEMA = {
     vol.Optional("device"): cv.string,
     vol.Optional("media_id"): cv.string,
     vol.Optional("position"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+    vol.Optional("skip_mode"): vol.In(["auto", "button", "off"]),
 }
 
 
@@ -342,7 +343,11 @@ class NemesisPlayer(MediaPlayerEntity):
         )
 
     async def async_cast(
-        self, device: str | None = None, media_id: str | None = None, position: float | None = None
+        self,
+        device: str | None = None,
+        media_id: str | None = None,
+        position: float | None = None,
+        skip_mode: str | None = None,
     ) -> ServiceResponse:
         """Cast the playing stream (or media_id) with subtitles to a Google Cast device."""
         if media_id:
@@ -365,6 +370,8 @@ class NemesisPlayer(MediaPlayerEntity):
         }
         if device:
             request["device"] = device
+        if skip_mode:
+            request["mode"] = skip_mode
         return await self._conn.cast_request("start", **request)
 
     async def async_stop_cast(self, session_id: str | None = None) -> ServiceResponse:

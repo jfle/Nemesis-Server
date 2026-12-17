@@ -2,7 +2,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { App } from '../http/context.js';
 import { requireAuth } from '../http/middleware.js';
 import { readJsonBody } from '../http/body.js';
-import { optionalNumber, optionalString, requiredString, type JsonObject } from '../util/validate.js';
+import { optionalNumber, optionalString, requiredNumber, requiredString, type JsonObject } from '../util/validate.js';
 import { CastError, type CastManager } from '../cast/manager.js';
 
 const MAX_BODY = 4 * 1024 * 1024;
@@ -27,6 +27,8 @@ export function registerCastRoutes(app: App, manager: CastManager): void {
         position: optionalNumber(body, 'position', { min: 0 }),
         lang: optionalString(body, 'lang', { maxLength: 32 }),
         cues: body.cues,
+        markers: body.markers,
+        mode: optionalString(body, 'mode', { maxLength: 16 }),
       });
       return c.json({ session }, 201);
     } catch (error) {
@@ -42,8 +44,40 @@ export function registerCastRoutes(app: App, manager: CastManager): void {
     const body = await readJsonBody(c, MAX_BODY);
     try {
       const sessionId = requiredString(body, 'sessionId', { maxLength: 128 });
-      const result = manager.updateSubtitles(auth.profileId, sessionId, body.cues);
+      const result = await manager.updateSubtitles(auth.profileId, sessionId, body.cues, {
+        reload: body.reload === true,
+        ...(optionalString(body, 'lang', { maxLength: 32 }) ? { lang: optionalString(body, 'lang', { maxLength: 32 }) } : {}),
+      });
       return c.json(result);
+    } catch (error) {
+      if (error instanceof CastError) {
+        return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/cast/skip', requireAuth(), async c => {
+    const auth = c.get('auth');
+    const body = await readJsonBody(c, 8192);
+    try {
+      const sessionId = requiredString(body, 'sessionId', { maxLength: 128 });
+      return c.json(await manager.skip(auth.profileId, sessionId));
+    } catch (error) {
+      if (error instanceof CastError) {
+        return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/cast/seek', requireAuth(), async c => {
+    const auth = c.get('auth');
+    const body = await readJsonBody(c, 8192);
+    try {
+      const sessionId = requiredString(body, 'sessionId', { maxLength: 128 });
+      const position = requiredNumber(body, 'position', { min: 0 });
+      return c.json(await manager.seek(auth.profileId, sessionId, position));
     } catch (error) {
       if (error instanceof CastError) {
         return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
