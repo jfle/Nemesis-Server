@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.1
+
+**Fixed the web player's Cast button showing "Route not found".** The browser player called `/api/api/cast/...` (the shared `api()` helper already adds `/api`), so device discovery, starting casting, subtitle sync updates, Skip/Undo cast controls and stop casting all hit a missing route. The player now uses `/cast/devices`, `/cast/start`, `/cast/subtitles`, `/cast/skip`, `/cast/seek` and `/cast/stop` through the normal API helper; a regression test checks both the web player and console bundles.
+
 ## 1.14.0
 
 **The server keeps logs for five days, ready for an AI to read over the LAN.** Structured entries are written as daily JSONL files under `logs/` in the add-on data folder (`/data/logs`, automatically included in backups) and older than five days are removed. Captured categories:

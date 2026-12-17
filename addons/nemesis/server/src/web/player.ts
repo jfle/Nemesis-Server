@@ -228,7 +228,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const undo=button('Undo',()=>{
     if(undoAt===null)return;
     const back=undoAt;undoAt=null;msg.textContent='';undo.hidden=true;
-    if(castState){api('/api/cast/seek',{method:'POST',body:{sessionId:castState.id,position:back}}).catch(e=>msg.textContent=e.message);return}
+    if(castState){api('/cast/seek',{method:'POST',body:{sessionId:castState.id,position:back}}).catch(e=>msg.textContent=e.message);return}
     video.currentTime=back;
   });
   undo.hidden=true;
@@ -284,7 +284,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     const reload=castNeedsReload;
     if(!force&&!reload&&data===castLastCues)return;
     castLastCues=data;castNeedsReload=false;
-    api('/api/cast/subtitles',{method:'POST',body:{sessionId:castState.id,cues,lang:subLang,reload}}).catch(()=>{});
+    api('/cast/subtitles',{method:'POST',body:{sessionId:castState.id,cues,lang:subLang,reload}}).catch(()=>{});
   }
   function shift(n){
     if(!autoCues.length)return;
@@ -441,7 +441,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(castState){
       const current=castState;
       try{
-        const r=await api('/api/cast/skip',{method:'POST',body:{sessionId:current.id}});
+        const r=await api('/cast/skip',{method:'POST',body:{sessionId:current.id}});
         if(castState!==current)return;
         undoAt=r.from;undo.hidden=false;skipped=true;
         msg.textContent=r.kind?'Skipped '+r.kind:'Skipped 90 seconds';
@@ -518,12 +518,12 @@ function playMedia(item, selectedSeason, selectedEpisode){
     clearInterval(castTimer);castTimer=null;
     const current=castState;castState=null;castLastCues='';castNeedsReload=false;
     castButton.textContent='Cast';castStatus.textContent='';castPanel.style.display='none';castButton.disabled=false;
-    if(current&&notifyServer!==false)return api('/api/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
+    if(current&&notifyServer!==false)return api('/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
   }
   async function loadCastDevices(refresh){
     castPanel.replaceChildren(el('span',{class:'meta',text:'Finding Google Cast devices…'}));
     try{
-      const data=await api('/api/cast/devices'+(refresh?'?refresh=1':''));
+      const data=await api('/cast/devices'+(refresh?'?refresh=1':''));
       if(!castPanel.isConnected)return;
       const devices=data.devices||[];
       castPanel.replaceChildren(...(devices.length
@@ -546,8 +546,8 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(ticket)body.ticket=ticket;else body.url=direct;
     castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Starting cast on '+device.name+'…';
     try{
-      const result=await api('/api/cast/start',{method:'POST',body});
-      if(!video.isConnected){api('/api/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
+      const result=await api('/cast/start',{method:'POST',body});
+      if(!video.isConnected){api('/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
       castState=result.session;
       castLastCues=JSON.stringify(body.cues);castNeedsReload=false;castHadPending=false;undoAt=null;undo.hidden=true;
       castButton.textContent='Stop casting';
@@ -569,7 +569,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     el('div',{class:'toolbar'},'Intro skip',mode,skipButton,undo)
     )),{dismissible:false});
   const closeStream=()=>{
-    if(castState)fetch(apiUrl('/api/cast/stop'),{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},body:JSON.stringify({sessionId:castState.id})}).catch(()=>{});
+    if(castState)fetch(apiUrl('/cast/stop'),{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:'Bearer '+state.token},body:JSON.stringify({sessionId:castState.id})}).catch(()=>{});
     if(ticket)fetch(apiUrl('/web/close/'+ticket),{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+state.token}}).catch(()=>{});
   };
   window.addEventListener('pagehide',closeStream);

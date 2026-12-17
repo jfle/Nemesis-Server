@@ -16,6 +16,8 @@ import { CastError, CastManager } from '../src/cast/manager.js';
 import { registerCastRoutes } from '../src/entries/cast.js';
 import { attachControl } from '../src/homeassistant/control.js';
 import { createTestContext, seedAccount } from './helpers.js';
+import { renderApp } from '../src/web/app.js';
+import { renderConsole } from '../src/web/console.js';
 import { WebSocket } from 'ws';
 import type { AuthContext } from '../src/types.js';
 
@@ -100,6 +102,20 @@ function standardResponder(seenMedia: Record<string, unknown>[] = []) {
     }
   };
 }
+
+test('browser players call cast routes without duplicating the /api prefix', () => {
+  for (const html of [renderApp(), renderConsole({ devLogin: false })]) {
+    assert.equal(html.includes("api('/api/"), false);
+    assert.equal(html.includes("apiUrl('/api/"), false);
+    assert.ok(html.includes("api('/cast/devices'"));
+    assert.ok(html.includes("api('/cast/start'"));
+    assert.ok(html.includes("api('/cast/subtitles'"));
+    assert.ok(html.includes("api('/cast/skip'"));
+    assert.ok(html.includes("api('/cast/seek'"));
+    assert.ok(html.includes("api('/cast/stop'"));
+    assert.ok(html.includes("apiUrl('/cast/stop'"));
+  }
+});
 
 test('Cast protobuf and framing round-trip', () => {
   const message = { sourceId: 'sender-0', destinationId: 'receiver-0', namespace: 'urn:x-cast:com.google.cast.receiver', payloadUtf8: '{"type":"GET_STATUS","requestId":1}' };
