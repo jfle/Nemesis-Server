@@ -61,10 +61,14 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
 - **Export** all of a profile's data as JSON at any time.
 
 ### Web player
-- Play titles in the browser from the player or the console, with resume,
-  automatic subtitle choice and timing correction, and intro and recap
-  skipping with Undo. It streams through your AIOStreams link, set in the
-  add-on's `aiostreams_url` option.
+- Play titles in the browser from the focused **AtlasMedia Cast & Remote**
+  page: continue watching, search your library to cast (movies directly,
+  series via episode picker), or open a stream URL/local file, with resume,
+  automatic subtitle choice and timing correction, and intro/recap skipping
+  with Undo. It streams through your AIOStreams link, set in the add-on's
+  `aiostreams_url` option. Full Discover/Search/Library browsing stays in the
+  Android AtlasMedia Player; library/history/import/admin tools stay in the
+  Console.
 - **Cast with subtitles** from the web player or the Home Assistant
   `nemesis_player.cast` service to a Google Cast device on the home network.
   The active subtitle track, timing offset and translation travel with the

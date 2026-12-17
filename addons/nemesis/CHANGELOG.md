@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.0
+
+**The web player is now a focused Cast & Remote page.** The duplicate Discover, Search, Library and title pages were removed from the browser player; the Android AtlasMedia Player keeps the full TV browsing experience, and the server Console keeps library/history/import/admin tools (all APIs are unchanged and legacy `/discover`, `/search`, `/library` links open the same focused page). The new page has an AtlasMedia glass top bar, a welcome panel, Continue watching, a searchable Library-to-cast grid (movies play directly; series open an episode picker), and an "Open stream or URL" action for local files or links. Starting playback still opens the Cast button and the iPhone-sized glass remote (Play/Pause, seek, ±10s, Skip/Undo, Stop) as soon as a stream is cast. The glass layout is mobile-first with safe-area padding for iPhone screens.
+
 ## 1.15.0
 
 **New AtlasMedia web player design and brand.** Every web player page (Home, Discover, Search, Library, title/episode pages and sign-in) has been redesigned around the AtlasMedia name and logo: the new icon appears in the navigation rail, welcome banner, sign-in card and browser favicon; pages share a deeper ambient background, glass navigation rail, rounded poster cards, the AtlasMedia welcome panel and cleaner title/episode layouts. Modal overlays, the player window, toasts, menus and buttons use transparent glass with blur, and the layout adapts to small screens and iPhone safe areas.

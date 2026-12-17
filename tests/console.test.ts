@@ -172,14 +172,17 @@ test('the console renders no Google sign-in wiring', async () => {
   }
 });
 
-test('web-player opens the player with media controls and populated genre options', async () => {
+test('web-player opens the focused Cast & Remote page', async () => {
   const ctx = await createTestContext();
   try {
     const html = await (await ctx.app.request('/web-player')).text();
     assert.match(html, /<title>AtlasMedia<\/title>/);
-    assert.match(html, /button\('Open media'/);
-    assert.match(html, /var GENRES=\{"movie":\[/);
+    assert.match(html, /Cast & Remote/);
+    assert.match(html, /button\('Open stream or URL'/);
+    assert.match(html, /Library to cast/);
+    assert.match(html, /cast-remote-shell/);
     assert.match(html, /last==='web-player'/);
+    assert.equal(html.includes('discoverHome'), true); // shared PLAYER still bundled, but no web discover page is rendered
     const script = html.split('<script>').pop()!.split('</script>')[0]!;
     assert.doesNotThrow(() => new Function(script));
   } finally { ctx.close(); }
