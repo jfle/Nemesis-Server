@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0
+
+**New AtlasMedia web player design and brand.** Every web player page (Home, Discover, Search, Library, title/episode pages and sign-in) has been redesigned around the AtlasMedia name and logo: the new icon appears in the navigation rail, welcome banner, sign-in card and browser favicon; pages share a deeper ambient background, glass navigation rail, rounded poster cards, the AtlasMedia welcome panel and cleaner title/episode layouts. Modal overlays, the player window, toasts, menus and buttons use transparent glass with blur, and the layout adapts to small screens and iPhone safe areas.
+
+**iPhone-sized cast remote.** Starting a cast opens a modern full-screen remote designed for an iPhone screen (and centered as a phone-shaped glass card on desktop): Play/Pause, seek bar with live position/duration, -10s/+10s, Skip intro/recap and Undo when available, and Stop casting. Minimize returns to the player with a Remote button to reopen it. The remote polls the Cast device once a second (`GET /api/cast/status?sessionId=…`) and sends Play/Pause (`POST /api/cast/play|pause`), seek and skip commands to the Cast device.
+
 ## 1.14.1
 
 **Fixed the web player's Cast button showing "Route not found".** The browser player called `/api/api/cast/...` (the shared `api()` helper already adds `/api`), so device discovery, starting casting, subtitle sync updates, Skip/Undo cast controls and stop casting all hit a missing route. The player now uses `/cast/devices`, `/cast/start`, `/cast/subtitles`, `/cast/skip`, `/cast/seek` and `/cast/stop` through the normal API helper; a regression test checks both the web player and console bundles.

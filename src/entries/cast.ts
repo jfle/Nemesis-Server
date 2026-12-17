@@ -101,10 +101,49 @@ export function registerCastRoutes(app: App, manager: CastManager): void {
     }
   });
 
-  app.get('/api/cast/status', requireAuth(), c => {
+  app.get('/api/cast/status', requireAuth(), async c => {
     const auth = c.get('auth');
     c.header('Cache-Control', 'private, no-store');
+    const sessionId = c.req.query('sessionId');
+    if (sessionId) {
+      try {
+        return c.json({ session: await manager.detail(auth.profileId, sessionId) });
+      } catch (error) {
+        if (error instanceof CastError) {
+          return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
+        }
+        throw error;
+      }
+    }
     return c.json({ sessions: manager.list(auth.profileId) });
+  });
+
+  app.post('/api/cast/play', requireAuth(), async c => {
+    const auth = c.get('auth');
+    const body = await readJsonBody(c, 8192);
+    try {
+      const sessionId = requiredString(body, 'sessionId', { maxLength: 128 });
+      return c.json(await manager.setPlayback(auth.profileId, sessionId, true));
+    } catch (error) {
+      if (error instanceof CastError) {
+        return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/cast/pause', requireAuth(), async c => {
+    const auth = c.get('auth');
+    const body = await readJsonBody(c, 8192);
+    try {
+      const sessionId = requiredString(body, 'sessionId', { maxLength: 128 });
+      return c.json(await manager.setPlayback(auth.profileId, sessionId, false));
+    } catch (error) {
+      if (error instanceof CastError) {
+        return c.json({ error: { code: 'cast_failed', message: error.message } }, error.status as ContentfulStatusCode);
+      }
+      throw error;
+    }
   });
 
   // Chromecast receivers fetch the subtitle document directly; the random token is the capability.

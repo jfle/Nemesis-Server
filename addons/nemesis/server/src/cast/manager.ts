@@ -31,6 +31,7 @@ export interface CastSessionView {
   playerId?: string;
   skipMode: SkipMode;
   lastSkip?: CastSkipInfo;
+  markers?: CastMarker[];
 }
 
 export interface PreparedCastMedia {
@@ -168,6 +169,7 @@ export class CastManager {
       skipMode: session.skipMode,
       ...(session.playerId ? { playerId: session.playerId } : {}),
       ...(session.lastSkip ? { lastSkip: session.lastSkip } : {}),
+      ...(session.markers.length ? { markers: session.markers } : {}),
     };
   }
 
@@ -503,6 +505,44 @@ export class CastManager {
       from, to, at: this.now().toISOString(),
     };
     return { skipped: true, ...(part ? { kind: part.kind } : {}), from, to };
+  }
+
+  /** Current payload for one session, refreshing position/playerState from the Cast device. */
+  async detail(profileId: string, sessionId: string): Promise<CastSessionView & { currentTime: number; duration: number | null; playerState: string }> {
+    const session = this.requireSession(profileId, sessionId);
+    const status = await session.client.getStatus?.().catch(() => null);
+    if (status && typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)) {
+      session.position = status.currentTime;
+    }
+    return {
+      ...this.publicView(session),
+      currentTime: typeof status?.currentTime === 'number' ? status.currentTime : session.position,
+      duration: typeof status?.duration === 'number' ? status.duration : null,
+      playerState: status?.playerState ?? 'UNKNOWN',
+    };
+  }
+
+  async setPlayback(profileId: string, sessionId: string, playing: boolean): Promise<{ playing: boolean; playerState: string; currentTime: number }> {
+    const session = this.requireSession(profileId, sessionId);
+    const command = playing ? session.client.play : session.client.pause;
+    if (!command) throw new CastError('This Cast session cannot change playback state.', 503);
+    try {
+      const status = await command.call(session.client);
+      if (status && typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)) {
+        session.position = status.currentTime;
+      }
+      return {
+        playing,
+        playerState: status?.playerState ?? (playing ? 'PLAYING' : 'PAUSED'),
+        currentTime: typeof status?.currentTime === 'number' ? status.currentTime : session.position,
+      };
+    } catch (error) {
+      logError('cast', playing ? 'Cast play failed' : 'Cast pause failed', error, {
+        device: session.device.name, sessionId: session.id, profileId,
+      });
+      const message = error instanceof Error && error.message ? error.message : 'The Cast device could not change playback.';
+      throw new CastError(message, 502);
+    }
   }
 
   async seek(profileId: string, sessionId: string, positionInput: number): Promise<{ position: number }> {

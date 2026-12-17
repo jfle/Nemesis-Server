@@ -69,7 +69,9 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   `nemesis_player.cast` service to a Google Cast device on the home network.
   The active subtitle track, timing offset and translation travel with the
   video; intro/recap skipping and subtitle timing resync also control the Cast
-  session.
+  session. A modern iPhone-sized cast remote (Play/Pause, seek bar, ±10s,
+  Skip intro/Undo, Stop) opens in the player, with glass overlays and the new
+  AtlasMedia branding across every page.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
   in the add-on's `deepseek_api_key` option, or list providers in
   `translation_providers` to fix their order. Every client translates

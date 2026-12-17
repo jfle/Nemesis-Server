@@ -40,6 +40,8 @@ export interface CastClientLike {
   close(): void;
   getStatus?(): Promise<CastMediaStatus | null>;
   seek?(position: number): Promise<void>;
+  play?(): Promise<CastMediaStatus | null>;
+  pause?(): Promise<CastMediaStatus | null>;
 }
 
 export interface CastClientOptions {
@@ -368,6 +370,29 @@ export class CastClient implements CastClientLike {
     );
     if (response.type === 'INVALID_REQUEST') throw new Error('The Cast device refused the seek.');
     this.applyMediaStatus(response);
+  }
+
+  private async playbackCommand(type: 'PLAY' | 'PAUSE'): Promise<CastMediaStatus | null> {
+    if (this.closed) throw new Error('The Cast connection is closed.');
+    const app = this.app;
+    if (!app || !this.connected || this.mediaSessionId === null) throw new Error('Nothing is playing on the Cast device.');
+    const response = await this.request(
+      NS_MEDIA,
+      app.transportId,
+      { type, sessionId: app.sessionId, mediaSessionId: this.mediaSessionId },
+      message => message.type === 'MEDIA_STATUS' || message.type === 'INVALID_REQUEST',
+      6000,
+    );
+    if (response.type === 'INVALID_REQUEST') throw new Error('The Cast device refused the playback command.');
+    return this.applyMediaStatus(response);
+  }
+
+  async play(): Promise<CastMediaStatus | null> {
+    return this.playbackCommand('PLAY');
+  }
+
+  async pause(): Promise<CastMediaStatus | null> {
+    return this.playbackCommand('PAUSE');
   }
 
   async stop(): Promise<void> {

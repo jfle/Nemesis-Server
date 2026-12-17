@@ -96,6 +96,11 @@ function standardResponder(seenMedia: Record<string, unknown>[] = []) {
       } else if (payload.type === 'SEEK') {
         currentTime = Number(payload.currentTime) || 0;
         reply({ type: 'MEDIA_STATUS', requestId, status: [{ mediaSessionId: 9, playerState: 'PLAYING', currentTime }] });
+      } else if (payload.type === 'PLAY' || payload.type === 'PAUSE') {
+        reply({
+          type: 'MEDIA_STATUS', requestId,
+          status: [{ mediaSessionId: 9, playerState: payload.type === 'PAUSE' ? 'PAUSED' : 'PLAYING', currentTime }],
+        });
       } else if (payload.type === 'STOP') {
         reply({ type: 'MEDIA_STATUS', requestId, status: [] });
       }
@@ -113,8 +118,21 @@ test('browser players call cast routes without duplicating the /api prefix', () 
     assert.ok(html.includes("api('/cast/skip'"));
     assert.ok(html.includes("api('/cast/seek'"));
     assert.ok(html.includes("api('/cast/stop'"));
+    assert.ok(html.includes("api('/cast/'+(playing?'pause':'play')"));
+    assert.ok(html.includes("api('/cast/status?sessionId='"));
     assert.ok(html.includes("apiUrl('/cast/stop'"));
+    assert.ok(html.includes('cast-remote-shell'));
   }
+});
+
+test('web player is rebranded as AtlasMedia with its own logo and glass overlays', () => {
+  const html = renderApp();
+  assert.match(html, /<title>AtlasMedia<\/title>/);
+  assert.ok(html.includes('data:image/png;base64,'));
+  assert.ok(html.includes('class="eyebrow"') || html.includes("el('div',{class:'eyebrow'"));
+  assert.ok(html.includes('.cast-remote-backdrop') === false); // remote uses its own glass class
+  assert.ok(html.includes('.modal-backdrop{') && html.includes('backdrop-filter:blur(22px)'));
+  assert.ok(html.includes('.cast-remote-shell{') && html.includes('backdrop-filter:blur(24px)'));
 });
 
 test('Cast protobuf and framing round-trip', () => {
@@ -297,6 +315,14 @@ test('CastClient launches the Default Media Receiver and loads HLS with a WebVTT
   assert.equal(seekPayload.sessionId, 'app-session');
   assert.equal(seekPayload.currentTime, 60);
   assert.equal((await client.getStatus())?.currentTime, 60);
+  const paused = await client.pause();
+  assert.equal(paused?.playerState, 'PAUSED');
+  const resumed = await client.play();
+  assert.equal(resumed?.playerState, 'PLAYING');
+  const pauseMessage = transport.sent.find(m => m.namespace.endsWith('.media') && JSON.parse(m.payloadUtf8).type === 'PAUSE');
+  assert.ok(pauseMessage);
+  assert.equal(JSON.parse(pauseMessage!.payloadUtf8).sessionId, 'app-session');
+  assert.equal(JSON.parse(pauseMessage!.payloadUtf8).mediaSessionId, 9);
   await client.stop();
   const stop = transport.sent.find(m => m.namespace.endsWith('.media') && JSON.parse(m.payloadUtf8).type === 'STOP');
   assert.ok(stop);
@@ -313,6 +339,8 @@ class FakeCastClient implements CastClientLike {
   loads: CastLoadOptions[] = [];
   status: CastMediaStatus | null = { mediaSessionId: 1, playerState: 'PAUSED', currentTime: 0 };
   seeks: number[] = [];
+  plays = 0;
+  pauses = 0;
   stopped = 0;
   closed = false;
   failWith?: Error;
@@ -326,6 +354,16 @@ class FakeCastClient implements CastClientLike {
   async seek(position: number): Promise<void> {
     this.seeks.push(position);
     if (this.status) this.status = { ...this.status, currentTime: position };
+  }
+  async play(): Promise<CastMediaStatus | null> {
+    this.plays++;
+    if (this.status) this.status = { ...this.status, playerState: 'PLAYING' };
+    return this.status ? { ...this.status } : null;
+  }
+  async pause(): Promise<CastMediaStatus | null> {
+    this.pauses++;
+    if (this.status) this.status = { ...this.status, playerState: 'PAUSED' };
+    return this.status ? { ...this.status } : null;
   }
   async stop(): Promise<void> { this.stopped++; }
   close(): void { this.closed = true; }
@@ -615,6 +653,25 @@ test('cast HTTP routes list devices, start/update/stop sessions and serve the VT
   });
   assert.equal(sought.status, 200);
   assert.deepEqual(await sought.json(), { position: 12 });
+
+  const pauseRes = await ctx.app.request('/api/cast/pause', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id }),
+  });
+  assert.equal(pauseRes.status, 200);
+  assert.equal((await pauseRes.json() as any).playerState, 'PAUSED');
+  const playRes = await ctx.app.request('/api/cast/play', {
+    method: 'POST', headers: { ...account.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: payload.session.id }),
+  });
+  assert.equal(playRes.status, 200);
+  assert.equal((await playRes.json() as any).playerState, 'PLAYING');
+  const detail = await (await ctx.app.request(`/api/cast/status?sessionId=${payload.session.id}`, { headers: account.headers })).json() as any;
+  assert.equal(detail.session.id, payload.session.id);
+  assert.equal(detail.session.playerState, 'PLAYING');
+  assert.equal(detail.session.currentTime, 12);
+  assert.equal(fixture.clients[0]!.pauses, 1);
+  assert.equal(fixture.clients[0]!.plays, 1);
 
   const status = await (await ctx.app.request('/api/cast/status', { headers: account.headers })).json() as any;
   assert.equal(status.sessions.length, 1);

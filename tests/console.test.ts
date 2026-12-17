@@ -38,7 +38,7 @@ test('the browser player is served at / and on its page routes', async () => {
       const response = await ctx.app.request(path);
       const body = await response.text();
       assert.equal(response.status, 200, path);
-      assert.match(body, /<title>AtlasMedia Player<\/title>/);
+      assert.match(body, /<title>AtlasMedia<\/title>/);
       assert.ok(!body.includes(ctx.config.tokenSecret));
       const match = body.match(/<script>([\s\S]*)<\/script>/);
       assert.ok(match, 'the page must contain one inline script');
@@ -176,7 +176,7 @@ test('web-player opens the player with media controls and populated genre option
   const ctx = await createTestContext();
   try {
     const html = await (await ctx.app.request('/web-player')).text();
-    assert.match(html, /<title>AtlasMedia Player<\/title>/);
+    assert.match(html, /<title>AtlasMedia<\/title>/);
     assert.match(html, /button\('Open media'/);
     assert.match(html, /var GENRES=\{"movie":\[/);
     assert.match(html, /last==='web-player'/);

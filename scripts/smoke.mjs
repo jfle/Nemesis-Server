@@ -107,7 +107,7 @@ try {
   );
   check(
     'the browser player is self-contained',
-    typeof root.body === 'string' && root.body.includes('<title>AtlasMedia Player</title>') && root.body.includes('<script>'),
+    typeof root.body === 'string' && root.body.includes('<title>AtlasMedia</title>') && root.body.includes('<script>'),
     typeof root.body === 'string' ? `${root.body.length} bytes` : typeof root.body,
   );
 

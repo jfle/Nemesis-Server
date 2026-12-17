@@ -152,7 +152,7 @@ try {
 
   const playerPage = await fetch(`${baseUrl}/`);
   const playerHtml = await playerPage.text();
-  check('GET / serves the browser player', playerPage.status === 200 && playerHtml.includes('<title>AtlasMedia Player</title>'), `status ${playerPage.status}`);
+  check('GET / serves the browser player', playerPage.status === 200 && playerHtml.includes('<title>AtlasMedia</title>'), `status ${playerPage.status}`);
   check('the browser player is self-contained', playerHtml.includes('<script>') && !playerHtml.includes('src="/'));
 
   const consolePage = await fetch(`${baseUrl}/console`);

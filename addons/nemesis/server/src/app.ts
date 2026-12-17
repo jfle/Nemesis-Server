@@ -334,6 +334,8 @@ const ENDPOINTS = {
     'POST /api/cast/subtitles',
     'POST /api/cast/skip',
     'POST /api/cast/seek',
+    'POST /api/cast/play',
+    'POST /api/cast/pause',
     'POST /api/cast/stop',
   ],
   logs: [

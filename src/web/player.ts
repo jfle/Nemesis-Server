@@ -514,9 +514,177 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const castStatus=el('span',{class:'meta'});
   const castPanel=el('div',{class:'toolbar',style:'display:none'});
   const castButton=button('Cast',()=>toggleCast());
+  const castRemoteBtn=button('Remote',()=>openCastRemote());
+  castRemoteBtn.hidden=true;
+  const CAST_ICON_PLAY='<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+  const CAST_ICON_PAUSE='<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>';
+  const CAST_ICON_BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M5 4.5v4h4"/><text x="12" y="15" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor" stroke="none">10</text></svg>';
+  const CAST_ICON_FWD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19 4.5v4h-4"/><text x="12" y="15" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor" stroke="none">10</text></svg>';
+  const CAST_ICON_CAST='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M3 16a5 5 0 0 1 5 5"/><path d="M3 12a9 9 0 0 1 9 9"/><circle cx="3.6" cy="20.4" r="1" fill="currentColor" stroke="none"/></svg>';
+  const CAST_ICON_MIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  let castRemoteTimer=null,castRemoteInfo=null,castRemotePolling=false,castDragging=false;
+  function fmtCastTime(value){
+    var v=Math.max(0,Math.floor(Number(value)||0));
+    var h=Math.floor(v/3600),m=Math.floor((v%3600)/60),sec=v%60;
+    return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(sec).padStart(2,'0');
+  }
+  const remoteDeviceName=el('span',{class:'cast-remote-device-name',text:'Google Cast'});
+  const remoteTitle=el('div',{class:'cast-remote-title',text:'AtlasMedia'});
+  const remoteSub=el('div',{class:'cast-remote-sub',text:''});
+  const remoteSlider=el('input',{type:'range',min:0,max:1000,step:1,value:0,class:'cast-remote-slider','aria-label':'Seek position'});
+  const remoteCurrent=el('span',{class:'cast-remote-current',text:'0:00'});
+  const remoteDuration=el('span',{class:'cast-remote-duration',text:'0:00'});
+  const remotePlayBtn=el('button',{type:'button',class:'cast-remote-play','aria-label':'Play',html:CAST_ICON_PLAY});
+  const remoteBack=el('button',{type:'button',class:'cast-remote-side','aria-label':'Back 10 seconds',html:CAST_ICON_BACK});
+  const remoteForward=el('button',{type:'button',class:'cast-remote-side','aria-label':'Forward 10 seconds',html:CAST_ICON_FWD});
+  const remoteSkipBtn=el('button',{type:'button',class:'cast-remote-pill',text:'Skip intro',hidden:true});
+  const remoteUndoBtn=el('button',{type:'button',class:'cast-remote-pill',text:'Undo',hidden:true});
+  const remoteStatus=el('div',{class:'cast-remote-state',text:''});
+  const remoteStopBtn=el('button',{type:'button',class:'cast-remote-stop',text:'Stop casting'});
+  const remoteMinBtn=el('button',{type:'button',class:'cast-remote-icon','aria-label':'Minimize remote',html:CAST_ICON_MIN});
+  const castRemote=el('div',{class:'cast-remote',role:'dialog','aria-label':'Cast remote',hidden:true},
+    el('div',{class:'cast-remote-shell'},
+      el('div',{class:'cast-remote-top'},
+        el('div',{class:'cast-remote-device'},el('span',{class:'cast-remote-dot'}),remoteDeviceName),
+        remoteMinBtn),
+      el('div',{class:'cast-remote-hero'},
+        el('div',{class:'cast-remote-orb',html:CAST_ICON_CAST}),
+        remoteTitle,remoteSub),
+      el('div',{class:'cast-remote-progress'},
+        remoteSlider,
+        el('div',{class:'cast-remote-times'},remoteCurrent,remoteDuration)),
+      el('div',{class:'cast-remote-controls'},remoteBack,remotePlayBtn,remoteForward),
+      el('div',{class:'cast-remote-actions'},remoteSkipBtn,remoteUndoBtn),
+      el('div',{class:'cast-remote-bottom'},remoteStatus,remoteStopBtn)));
+  document.body.append(castRemote);
+  function setSliderFill(){
+    var max=Number(remoteSlider.max)||1;
+    var p=Math.max(0,Math.min(100,(Number(remoteSlider.value)||0)/max*100));
+    remoteSlider.style.setProperty('--p',p+'%');
+  }
+  function renderCastRemote(info){
+    if(!info)return;
+    castRemoteInfo=info;
+    if(info.device&&info.device.name)remoteDeviceName.textContent=info.device.name;
+    if(info.title)remoteTitle.textContent=info.title;
+    var playing=info.playerState==='PLAYING'||info.playerState==='BUFFERING';
+    remotePlayBtn.innerHTML=playing?CAST_ICON_PAUSE:CAST_ICON_PLAY;
+    remotePlayBtn.setAttribute('aria-label',playing?'Pause':'Play');
+    var duration=Number(info.duration)||0;
+    var current=Math.max(0,Number(info.currentTime)||0);
+    if(!castDragging){
+      var max=duration>0?Math.round(duration*10):1000;
+      remoteSlider.max=String(max);
+      remoteSlider.value=String(Math.max(0,Math.min(max,duration>0?Math.round(Math.min(duration,current)*10):0)));
+      remoteCurrent.textContent=fmtCastTime(current);
+      setSliderFill();
+    }
+    remoteDuration.textContent=duration>0?fmtCastTime(duration):'--:--';
+    remoteStatus.textContent=(info.playerState==='PAUSED'?'Paused':info.playerState==='BUFFERING'?'Buffering…':info.playerState==='IDLE'?'Stopped':'Playing')+' · '+((info.device&&info.device.name)||'Google Cast');
+    remoteSub.textContent=info.subtitle?'Subtitles on':'Subtitles off';
+    var markers=Array.isArray(info.markers)?info.markers:[];
+    var marker=markers.find(m=>current>=m.start&&current<m.end-0.3);
+    if(marker){remoteSkipBtn.hidden=false;remoteSkipBtn.textContent='Skip '+(marker.kind||'intro')}
+    else remoteSkipBtn.hidden=true;
+    remoteUndoBtn.hidden=!info.lastSkip;
+  }
+  async function refreshCastRemote(){
+    if(!castState||castRemote.hidden||castRemotePolling)return;
+    var id=castState.id;castRemotePolling=true;
+    try{
+      var data=await api('/cast/status?sessionId='+encodeURIComponent(id));
+      if(!castState||castState.id!==id||castRemote.hidden)return;
+      if(data.session){
+        castState.lastSkip=data.session.lastSkip;
+        castState.subtitle=data.session.subtitle;
+        if(Array.isArray(data.session.markers))castState.markers=data.session.markers;
+        renderCastRemote(data.session);
+      }
+    }catch(e){
+      if(castState&&castState.id===id)remoteStatus.textContent=e.message||'Cast connection lost';
+    }finally{castRemotePolling=false}
+  }
+  function openCastRemote(){
+    if(!castState)return;
+    castRemote.hidden=false;
+    renderCastRemote({
+      device:castState.device,
+      title:item?.title||'AtlasMedia',
+      subtitle:castState.subtitle,
+      currentTime:castState.position||0,
+      duration:castRemoteInfo?.duration||null,
+      playerState:castRemoteInfo?.playerState||'PLAYING',
+      markers:castState.markers||[],
+      lastSkip:castState.lastSkip
+    });
+    remoteStatus.textContent='Connecting to '+((castState.device&&castState.device.name)||'Google Cast')+'…';
+    refreshCastRemote();
+    clearInterval(castRemoteTimer);
+    castRemoteTimer=setInterval(()=>{if(!castRemote.hidden)refreshCastRemote()},1000);
+  }
+  function closeCastRemote(){
+    castRemote.hidden=true;
+    clearInterval(castRemoteTimer);castRemoteTimer=null;castDragging=false;
+    castRemoteBtn.hidden=!castState;
+  }
+  function castActionError(e){
+    var text=e&&e.message?e.message:'Cast command failed';
+    remoteStatus.textContent=text;castStatus.textContent=text;
+  }
+  async function toggleCastPlayback(){
+    var current=castState;if(!current)return;
+    var playing=castRemoteInfo&&castRemoteInfo.playerState==='PLAYING';
+    try{
+      var result=await api('/cast/'+(playing?'pause':'play'),{method:'POST',body:{sessionId:current.id}});
+      if(castRemoteInfo&&castState===current){
+        castRemoteInfo.playerState=result.playerState||(playing?'PAUSED':'PLAYING');
+        if(typeof result.currentTime==='number')castRemoteInfo.currentTime=result.currentTime;
+        renderCastRemote(castRemoteInfo);
+      }
+    }catch(e){castActionError(e)}
+  }
+  async function seekCastTo(position){
+    var current=castState;if(!current)return;
+    var duration=Number(castRemoteInfo&&castRemoteInfo.duration)||0;
+    var target=Math.max(0,duration>0?Math.min(duration,Number(position)||0):Number(position)||0);
+    if(castRemoteInfo){castRemoteInfo.currentTime=target;renderCastRemote(castRemoteInfo)}
+    try{
+      await api('/cast/seek',{method:'POST',body:{sessionId:current.id,position:target}});
+      await refreshCastRemote();
+    }catch(e){castActionError(e)}
+  }
+  remotePlayBtn.onclick=()=>toggleCastPlayback();
+  remoteBack.onclick=()=>seekCastTo((Number(castRemoteInfo&&castRemoteInfo.currentTime)||0)-10);
+  remoteForward.onclick=()=>seekCastTo((Number(castRemoteInfo&&castRemoteInfo.currentTime)||0)+10);
+  remoteSlider.oninput=()=>{
+    castDragging=true;
+    var duration=Number(castRemoteInfo&&castRemoteInfo.duration)||0;
+    var cur=duration>0?Number(remoteSlider.value)/10:0;
+    remoteCurrent.textContent=fmtCastTime(cur);setSliderFill();
+  };
+  remoteSlider.onchange=()=>{
+    castDragging=false;
+    var duration=Number(castRemoteInfo&&castRemoteInfo.duration)||0;
+    if(duration>0)seekCastTo(Number(remoteSlider.value)/10);
+  };
+  remoteSkipBtn.onclick=async()=>{
+    var current=castState;if(!current)return;
+    try{
+      await api('/cast/skip',{method:'POST',body:{sessionId:current.id}});
+      await refreshCastRemote();
+    }catch(e){castActionError(e)}
+  };
+  remoteUndoBtn.onclick=()=>{
+    var from=castRemoteInfo&&castRemoteInfo.lastSkip&&castRemoteInfo.lastSkip.from;
+    if(from!=null)seekCastTo(from);
+  };
+  remoteStopBtn.onclick=()=>stopCasting(true);
+  remoteMinBtn.onclick=()=>closeCastRemote();
   function stopCasting(notifyServer){
     clearInterval(castTimer);castTimer=null;
+    clearInterval(castRemoteTimer);castRemoteTimer=null;
     const current=castState;castState=null;castLastCues='';castNeedsReload=false;
+    castRemote.hidden=true;castRemoteBtn.hidden=true;castRemoteInfo=null;castDragging=false;
     castButton.textContent='Cast';castStatus.textContent='';castPanel.style.display='none';castButton.disabled=false;
     if(current&&notifyServer!==false)return api('/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
   }
@@ -550,17 +718,18 @@ function playMedia(item, selectedSeason, selectedEpisode){
       if(!video.isConnected){api('/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
       castState=result.session;
       castLastCues=JSON.stringify(body.cues);castNeedsReload=false;castHadPending=false;undoAt=null;undo.hidden=true;
-      castButton.textContent='Stop casting';
+      castButton.textContent='Stop casting';castRemoteBtn.hidden=false;
       castStatus.textContent='Casting to '+result.session.device.name+(result.session.subtitle?' · with subtitles':' · no subtitles');
       video.pause();
       clearInterval(castTimer);
       castTimer=setInterval(()=>syncCastCues(false),4000);
+      openCastRemote();
     }catch(e){castStatus.textContent='';msg.textContent=e.message;castPanel.style.display=''}
     finally{castButton.disabled=false}
   }
   const card=openModal(el('div',null,modalHeader(item?.title||'Open media','Space · Play / pause     S · Skip 90 seconds'),
     el('div',{class:'modal-body'},video,msg,
-    el('div',{class:'toolbar'},castButton,castStatus),castPanel,
+    el('div',{class:'toolbar'},castButton,castRemoteBtn,castStatus),castPanel,
     item?el('div',{class:'toolbar'},next,subStatus,button('−0.5 s',()=>shift(-0.5)),button('+0.5 s',()=>shift(0.5))):null,
     item?null:el('div',{class:'toolbar'},url,button('Play URL',()=>load(null))),
     item?null:el('label',{class:'field'},'Local file',file),el('details',null,el('summary',{text:'Load other subtitles'}),subs),
@@ -578,9 +747,56 @@ function playMedia(item, selectedSeason, selectedEpisode){
   video.focus({preventScroll:true});
   const observer=new MutationObserver(()=>{
     if(card.isConnected)return;
-    observer.disconnect();window.removeEventListener('pagehide',closeStream);document.removeEventListener('keydown',keys);release();stop();if(trackURL)URL.revokeObjectURL(trackURL);
+    observer.disconnect();window.removeEventListener('pagehide',closeStream);document.removeEventListener('keydown',keys);release();stop();castRemote.remove();if(trackURL)URL.revokeObjectURL(trackURL);
   });
   observer.observe(modalRoot,{childList:true});
   if(item)autoPlay();
 }
+`;
+
+/** Styles for the iPhone-sized cast remote overlay, shared by the web player and console. */
+export const PLAYER_EXTRA_CSS = String.raw`
+.cast-remote{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:rgba(5,3,10,.78);-webkit-backdrop-filter:blur(24px) saturate(140%);backdrop-filter:blur(24px) saturate(140%);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;color:#f8f5ff;overflow:hidden}
+.cast-remote[hidden]{display:none!important}
+.cast-remote-shell{position:relative;display:flex;flex-direction:column;width:100%;height:100dvh;max-height:none;padding:calc(18px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom));box-sizing:border-box;background:radial-gradient(circle at 50% -10%,#4a2b8a 0%,#1c1236 46%,#080510 100%);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.cast-remote-shell::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 85% 18%,rgba(198,171,255,.16),transparent 38%),radial-gradient(circle at 10% 72%,rgba(123,92,255,.12),transparent 42%)}
+@media(min-width:560px){
+  .cast-remote{padding:24px}
+  .cast-remote-shell{max-width:400px;height:min(830px,calc(100dvh - 48px));border:1px solid rgba(255,255,255,.13);border-radius:46px;box-shadow:0 45px 110px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.12)}
+}
+.cast-remote-top,.cast-remote-hero,.cast-remote-progress,.cast-remote-controls,.cast-remote-actions,.cast-remote-bottom{position:relative;z-index:1}
+.cast-remote-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cast-remote-device{display:inline-flex;align-items:center;gap:9px;min-width:0;padding:9px 14px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font-size:13px;font-weight:600;letter-spacing:.01em}
+.cast-remote-device-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.cast-remote-dot{width:8px;height:8px;border-radius:50%;background:#63e6b0;box-shadow:0 0 12px rgba(99,230,176,.85);flex:none}
+.cast-remote-icon{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#f8f5ff;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cast-remote-icon svg{width:22px;height:22px}
+.cast-remote-hero{display:flex;flex-direction:column;align-items:center;text-align:center;margin:8vh 0 4vh;flex:none}
+@media(max-height:680px){.cast-remote-hero{margin:3vh 0 2vh}.cast-remote-orb{width:104px!important;height:104px!important}}
+.cast-remote-orb{display:grid;place-items:center;width:138px;height:138px;border-radius:50%;background:linear-gradient(145deg,rgba(198,171,255,.32),rgba(82,55,169,.34));border:1px solid rgba(255,255,255,.22);box-shadow:0 24px 60px rgba(70,35,150,.55),inset 0 1px 0 rgba(255,255,255,.28);margin-bottom:26px}
+.cast-remote-orb svg{width:58px;height:58px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.35))}
+.cast-remote-title{font-size:23px;line-height:1.22;font-weight:750;letter-spacing:-.02em;max-width:330px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cast-remote-sub{margin-top:8px;font-size:13px;line-height:1.35;color:rgba(248,245,255,.62);max-width:300px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cast-remote-progress{margin-top:auto;padding-top:10px}
+.cast-remote-slider{-webkit-appearance:none;appearance:none;width:100%;height:34px;margin:0;background:transparent;cursor:pointer;touch-action:pan-y}
+.cast-remote-slider::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(90deg,#d8c6ff 0%,#d8c6ff var(--p,0%),rgba(255,255,255,.16) var(--p,0%),rgba(255,255,255,.16) 100%)}
+.cast-remote-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:#fff;border:0;box-shadow:0 3px 12px rgba(0,0,0,.45)}
+.cast-remote-slider::-moz-range-track{height:6px;border-radius:999px;background:rgba(255,255,255,.16)}
+.cast-remote-slider::-moz-range-progress{height:6px;border-radius:999px;background:#d8c6ff}
+.cast-remote-slider::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.45)}
+.cast-remote-times{display:flex;justify-content:space-between;margin-top:2px;font-size:12px;font-variant-numeric:tabular-nums;color:rgba(248,245,255,.58);letter-spacing:.02em}
+.cast-remote-controls{display:flex;align-items:center;justify-content:center;gap:28px;margin:22px 0 16px}
+.cast-remote-side,.cast-remote-play{display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.13);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s ease,background .15s ease}
+.cast-remote-side{width:58px;height:58px;background:rgba(255,255,255,.08);color:#f8f5ff}
+.cast-remote-side svg{width:25px;height:25px}
+.cast-remote-play{width:88px;height:88px;border:0;background:linear-gradient(145deg,#ffffff,#d9c7ff);color:#1b102e;box-shadow:0 16px 38px rgba(160,128,255,.42)}
+.cast-remote-play svg{width:34px;height:34px}
+.cast-remote-side:active,.cast-remote-play:active,.cast-remote-icon:active,.cast-remote-pill:active,.cast-remote-stop:active{transform:scale(.94)}
+.cast-remote-actions{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;margin-bottom:10px}
+.cast-remote-pill{padding:10px 18px;border-radius:999px;border:1px solid rgba(198,171,255,.35);background:rgba(198,171,255,.14);color:#f3edff;font-size:13px;font-weight:650;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cast-remote-pill[hidden]{display:none!important}
+.cast-remote-bottom{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.cast-remote-state{text-align:center;font-size:12px;color:rgba(248,245,255,.56);font-variant-numeric:tabular-nums;min-height:16px}
+.cast-remote-stop{width:100%;min-height:52px;border-radius:16px;border:1px solid rgba(255,141,150,.28);background:rgba(255,141,150,.1);color:#ffc8cd;font-size:15px;font-weight:650;cursor:pointer;-webkit-tap-highlight-color:transparent}
+@media(prefers-reduced-motion:reduce){.cast-remote *{transition:none!important}}
 `;

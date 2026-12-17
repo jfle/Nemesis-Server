@@ -321,7 +321,7 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
 `;
 
 import { OPERATIONS } from './operations.js';
-import { PLAYER } from './player.js';
+import { PLAYER, PLAYER_EXTRA_CSS } from './player.js';
 const CONSOLE_JS = `
 
 'use strict';
@@ -2578,7 +2578,7 @@ export function renderConsole(options: { devLogin: boolean }): string {
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer"><title>AtlasMedia Console · Web Player</title>
 <link rel="icon" href="data:,">
-<style>${CONSOLE_CSS}.sensor-tabs {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+<style>${CONSOLE_CSS}${PLAYER_EXTRA_CSS}.sensor-tabs {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 .sensor-tabs input[type=search] {width:min(360px,100%);max-width:100%}
 .sensor-tabs label {display:flex;align-items:center;gap:6px}
 .sensor-list {margin:16px 0;background:var(--panel);border-radius:14px;overflow:hidden}
