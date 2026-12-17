@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.0
+
+**Discover is back in the web player, with the Android player's filters.** The glass menu bar now has **Home, Discover, Library, History, System**. Discover uses the same catalog groups and filters as AtlasMedia Player: Movies/Series type switching; catalog chips for Popular, Trending this week, New releases/New series, Top rated, Greek and Limited series (series, with episode cap); Categories for Documentaries and the factual themes (Reality, Speed, Restoration, Auctions & storage, Science & nature), plus a custom keyword category; dynamic streaming-service catalogs for the profile region; glass filter pills opening an option sheet for Genre, Year (recent years/decades/Before 1980), Rating (6+/7+/8+), Sort (Popular/Highest rated/Newest/Oldest) and Episodes; Instant-only toggle with availability checking and caching; Clear filters; Load more. Tiles play/cast immediately (movies direct, series via the episode picker) in the same glass UI. Invalid filters are hidden per catalog, matching the Android behavior.
+
 ## 1.17.0
 
 **Glass menu bar in the Cast & Remote web player: Home, Library, History and System.** A frosted segmented menu now sits in the top bar on every page (full-width touch row under the brand on phones). **Home** keeps the welcome panel and Continue watching; **Library** is the searchable Library-to-cast grid with type filter and the series episode picker; **History** shows 30-day viewing stats and recent titles (poster, watched/in-progress badge and progress, episode, plays and date) that can be played/resumed and cast; **System** links straight to the AtlasMedia Server Console. All pages share the same AtlasMedia glass design, top bar, route handling (`#/home`, `#/library`, `#/history`) and existing iPhone cast remote.

@@ -7,6 +7,7 @@
  * console's web player (PLAYER), which streams through /api/web/play and the
  * server's HLS conversion. Full library/admin tools stay in the console.
  */
+import { genres, themes } from '../metadata/catalogs.js';
 import { PLAYER, PLAYER_EXTRA_CSS } from './player.js';
 import { BRAND_ICON } from './brand.js';
 
@@ -46,6 +47,27 @@ img{display:block}
 .stat-label{font-size:11px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .stat-value{font-size:26px;font-weight:750;letter-spacing:-.03em;margin:3px 0 2px}
 .stat-note{font-size:12px;color:var(--muted)}
+.discover-bar{display:flex;flex-direction:column;gap:11px;padding:15px;border-radius:24px;border:1px solid var(--glass-border);background:rgba(255,255,255,.045);-webkit-backdrop-filter:blur(20px) saturate(140%);backdrop-filter:blur(20px) saturate(140%);box-shadow:0 16px 40px rgba(0,0,0,.16);margin:0 0 22px}
+.discover-bar .chips{margin:0}
+.catalog-strip{flex-wrap:nowrap;overflow-x:auto;padding:2px 1px 6px;scrollbar-width:thin}
+.chip-group{flex:none;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 2px 0 8px;white-space:nowrap;align-self:center}
+.chip-group:first-child{margin-left:0}
+.filter-strip{flex-wrap:wrap}
+.filter-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;border:1px solid var(--glass-border);background:rgba(255,255,255,.055);color:var(--muted);cursor:pointer;font-size:13px;font-weight:600;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);transition:background .16s ease,border-color .16s ease}
+.filter-pill:hover{background:rgba(255,255,255,.1)}
+.filter-pill.on{color:#fff;border-color:rgba(198,171,255,.45);background:rgba(198,171,255,.14)}
+.filter-pill .pill-k{font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.filter-pill b{color:var(--text);font-weight:650}
+.filter-pill.on b{color:#fff}
+.filter-pill .pill-caret{font-size:10px;opacity:.6}
+.instant-pill.on{background:linear-gradient(145deg,#fff,#dbc9ff)!important;color:#170f2c!important;border-color:transparent!important}
+.clear-pill{color:var(--danger);border-color:rgba(255,141,150,.3);background:rgba(255,141,150,.08)}
+.discover-keyword{width:min(260px,100%)}
+.filter-options{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--glass-border);background:rgba(255,255,255,.045);color:var(--text);cursor:pointer;text-align:left;font-size:14px;font-weight:600}
+.opt:hover{background:rgba(255,255,255,.1)}
+.opt[aria-pressed="true"]{border-color:rgba(198,171,255,.55);background:rgba(198,171,255,.15)}
+.opt-check{width:16px;flex:none;color:var(--accent)}
 main{min-height:calc(100dvh - 68px)}
 .page{max-width:1180px;margin:0 auto;padding:22px 20px calc(54px + env(safe-area-inset-bottom))}
 h1{font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 12px;letter-spacing:-.045em;font-weight:760}
@@ -166,6 +188,8 @@ const APP_JS = String.raw`
   var app=document.getElementById('app'),modalRoot=document.getElementById('modal-root'),toastRoot=document.getElementById('toasts');
   var ROUTES=${JSON.stringify(PLAYER_ROUTES)};
   var BRAND_ICON=${JSON.stringify(BRAND_ICON)};
+  var DISCOVER_GENRES=${JSON.stringify(genres)};
+  var DISCOVER_THEMES=${JSON.stringify(Object.entries(themes).map(([id,t])=>[id,t.name]))};
   var state={token:localStorage.getItem(TOKEN_KEY)||'',refresh:localStorage.getItem(REFRESH_KEY)||'',me:null,libraryId:null,libraries:[],index:null};
   var START=null;
   var PREFIX=(function(){
@@ -256,7 +280,7 @@ const APP_JS = String.raw`
     return el('div',{class:'modal-head'},el('div',{style:'flex:1;min-width:0'},el('h2',{text:title}),el('div',{class:'meta',text:subtitle||''})),
       el('button',{class:'btn ghost small modal-close',type:'button',onclick:closeModal},'Close'));
   }
-  var VIEWS=['home','library','history'];
+  var VIEWS=['home','discover','library','history'];
   function viewFromLocation(){
     var hash=(location.hash||'').replace(/^#\/?/,'').split('/')[0];
     if(VIEWS.indexOf(hash)>=0)return hash;
@@ -469,6 +493,208 @@ const APP_JS = String.raw`
       status.textContent=visible.length?visible.length+' recent title'+(visible.length===1?'':'s')+' · tap one to play or resume and cast':'No matching titles found.';
     }catch(e){status.textContent=e.message}
   }
+  var DISCOVER={type:'movie',catalog:'popular',genre:'',years:'',minRating:'',sort:'popular',instant:null,cap:'10',keyword:'',region:localStorage.getItem('nemesis.region')||'GR'};
+  var DISCOVER_SERVICES={movie:null,series:null};
+  function discoverYears(){
+    var out=[['','Any']],y=new Date().getFullYear();
+    for(var i=0;i<5;i++)out.push(['y'+(y-i),String(y-i)]);
+    [2020,2010,2000,1990,1980].forEach(function(v){out.push([String(v),v+'s'])});
+    out.push(['old','Before 1980']);
+    return out;
+  }
+  function discoverCatalogs(type){
+    var series=type==='series';
+    var list=[
+      {id:'popular',name:'Popular',group:'',genres:true,years:true,sort:true},
+      {id:'trending',name:'Trending this week',group:'',genres:false,years:true,sort:true},
+      {id:'recent',name:series?'New series':'New releases',group:'',genres:true,years:false,sort:true},
+      {id:'top_rated',name:'Top rated',group:'',genres:true,years:true,sort:true},
+      {id:'greek',name:'Greek',group:'',genres:true,years:true,sort:true,instantDefault:true}
+    ];
+    if(series)list.push({id:'limited',name:'Limited series',group:'',genres:false,years:true,sort:true,episodes:true});
+    if(series)list.push({id:'documentaries',name:'Documentaries',group:'Categories',genres:false,years:true,sort:true,instantDefault:true});
+    if(series)DISCOVER_THEMES.forEach(function(theme){
+      list.push({id:theme[0],name:theme[1],group:'Categories',genres:false,years:true,sort:true,instantDefault:true});
+    });
+    list.push({id:'custom',name:'Custom category',group:'Categories',genres:false,years:true,sort:true,keyword:true});
+    (DISCOVER_SERVICES[type]||[]).forEach(function(service){
+      list.push({id:'service-'+service[0],name:service[1],group:'Services · '+DISCOVER.region,genres:true,years:true,sort:true});
+    });
+    return list;
+  }
+  function discoverDefaultSort(catalog){
+    if(!catalog)return 'popular';
+    return catalog.id==='recent'?'newest':catalog.id==='top_rated'?'rating':'popular';
+  }
+  function discoverCurrent(){
+    var list=discoverCatalogs(DISCOVER.type);
+    var c=list.filter(function(entry){return entry.id===DISCOVER.catalog})[0];
+    if(!c){c=list[0];DISCOVER.catalog=c.id}
+    if(!c.genres)DISCOVER.genre='';
+    if(!c.years)DISCOVER.years='';
+    if(c.sort&&!DISCOVER.sort)DISCOVER.sort=discoverDefaultSort(c);
+    return c;
+  }
+  function discoverInstantOn(catalog){
+    return DISCOVER.instant===null?Boolean(catalog&&catalog.instantDefault):DISCOVER.instant;
+  }
+  function discoverFilterDefs(catalog){
+    var defs=[];
+    if(catalog.genres)defs.push({key:'genre',title:'Genre',options:[['','All']].concat(DISCOVER_GENRES[DISCOVER.type]||[])});
+    if(catalog.years)defs.push({key:'years',title:'Year',options:discoverYears()});
+    defs.push({key:'minRating',title:'Rating',options:[['','Any'],['6','6+'],['7','7+'],['8','8+']]});
+    if(catalog.sort)defs.push({key:'sort',title:'Sort',options:[['popular','Popular'],['rating','Highest rated'],['newest','Newest'],['oldest','Oldest']]});
+    if(catalog.episodes)defs.push({key:'cap',title:'Episodes',options:[['10','Up to 10 episodes'],['6','Up to 6 episodes'],['8','Up to 8 episodes'],['12','Up to 12 episodes'],['15','Up to 15 episodes']],fixed:true});
+    return defs;
+  }
+  function discoverOptionLabel(options,value){
+    var found=options.filter(function(opt){return opt[0]===value})[0];
+    return (found||options[0])[1];
+  }
+  function discoverActiveFilters(catalog){
+    var defs=discoverFilterDefs(catalog).filter(function(def){return !def.fixed&&def.key!=='sort'&&DISCOVER[def.key]!==''});
+    if(catalog.sort&&DISCOVER.sort!==discoverDefaultSort(catalog))defs.push({key:'sort'});
+    return defs;
+  }
+  async function ensureDiscoverServices(type){
+    if(DISCOVER_SERVICES[type])return;
+    try{
+      var r=await api('/metadata/discover?catalog=services&type='+type+'&region='+encodeURIComponent(DISCOVER.region));
+      DISCOVER_SERVICES[type]=Array.isArray(r.services)?r.services:[];
+    }catch(e){DISCOVER_SERVICES[type]=[]}
+  }
+  function viewDiscover(root){
+    var p=el('div',{class:'page'});
+    p.append(el('div',{id:'pairing-banner'}));
+    var typeRow=el('div',{class:'chips'});
+    var catalogRow=el('div',{class:'chips catalog-strip'});
+    var filterRow=el('div',{class:'chips filter-strip'});
+    var extraRow=el('div',{class:'toolbar',style:'margin:0'});
+    var keywordInput=el('input',{type:'text',class:'discover-keyword',maxlength:60,placeholder:'Category keyword','aria-label':'Category keyword'});
+    var grid=el('div',{class:'grid'});
+    var status=el('div',{class:'status',text:'Loading Discover…'});
+    var more=button('Load more',function(){loadPage(false)});
+    var moreWrap=el('div',{style:'margin:26px 0;text-align:center'},more);
+    more.hidden=true;
+    var bar=el('section',{class:'discover-bar','aria-label':'Discover filters'},typeRow,catalogRow,filterRow,extraRow);
+    p.append(pageIntro('AtlasMedia · Discover','Discover','Browse movies and series with the same catalogs and filters as AtlasMedia Player: catalog, genre, year, rating, sort and instant links.',null),bar,grid,status,moreWrap,footnote());
+    root.replaceChildren(p);
+    watchPairing();
+    var results=[],page=1,pages=1,seq=0,loading=false,instantCache={};
+
+    function openFilter(def){
+      var sheet=el('div',{class:'filter-options'},def.options.map(function(opt){
+        var chosen=opt[0]===DISCOVER[def.key];
+        return el('button',{class:'opt',type:'button','aria-pressed':String(chosen),onclick:function(){
+          DISCOVER[def.key]=opt[0];closeModal();drawFilters();loadPage(true);
+        }},el('span',{class:'opt-check',text:chosen?'✓':''}),el('span',{text:opt[1]}));
+      }));
+      openModal(el('div',null,modalHeader(def.title,'Choose '+def.title),el('div',{class:'modal-body'},sheet)),{dismissible:true});
+    }
+    function selectCatalog(id){
+      DISCOVER.catalog=id;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;
+      var c=discoverCatalogs(DISCOVER.type).filter(function(entry){return entry.id===id})[0];
+      DISCOVER.sort=discoverDefaultSort(c);
+      if(c&&c.episodes&&!DISCOVER.cap)DISCOVER.cap='10';
+      drawFilters();loadPage(true);
+    }
+    async function selectType(type){
+      if(DISCOVER.type===type)return;
+      DISCOVER.type=type;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;
+      await ensureDiscoverServices(type);
+      var list=discoverCatalogs(type);
+      var keep=list.filter(function(entry){return entry.id===DISCOVER.catalog})[0];
+      DISCOVER.catalog=keep?keep.id:'popular';
+      DISCOVER.sort=discoverDefaultSort(keep);
+      drawFilters();loadPage(true);
+    }
+    function drawFilters(){
+      var c=discoverCurrent();
+      typeRow.replaceChildren.apply(typeRow,[['movie','Movies'],['series','Series']].map(function(item){
+        return el('button',{class:'chip'+(DISCOVER.type===item[0]?' on':''),type:'button','aria-pressed':String(DISCOVER.type===item[0]),onclick:function(){selectType(item[0])}},item[1]);
+      }));
+      var defs=discoverCatalogs(DISCOVER.type);
+      var groups=[];defs.forEach(function(d){if(!d.group||groups.indexOf(d.group)<0)groups.push(d.group)});
+      var chips=[];
+      groups.forEach(function(group){
+        if(group)chips.push(el('span',{class:'chip-group',text:group}));
+        defs.filter(function(d){return d.group===group}).forEach(function(d){
+          chips.push(el('button',{class:'chip'+(d.id===DISCOVER.catalog?' on':''),type:'button','aria-pressed':String(d.id===DISCOVER.catalog),onclick:function(){selectCatalog(d.id)}},d.name));
+        });
+      });
+      catalogRow.replaceChildren.apply(catalogRow,chips);
+      var pills=discoverFilterDefs(c).map(function(def){
+        var value=DISCOVER[def.key]||'';
+        var on=!def.fixed&&(def.key==='sort'?value!==discoverDefaultSort(c):value!=='');
+        return el('button',{class:'filter-pill'+(on?' on':''),type:'button',onclick:function(){openFilter(def)}},
+          el('span',{class:'pill-k',text:def.title}),el('b',{text:discoverOptionLabel(def.options,value)}),el('span',{class:'pill-caret',html:'▾'}));
+      });
+      var instant=discoverInstantOn(c);
+      pills.push(el('button',{class:'chip instant-pill'+(instant?' on':''),type:'button','aria-pressed':String(instant),onclick:function(){DISCOVER.instant=!instant;drawFilters();loadPage(true);}},'⚡ Instant only'));
+      if(discoverActiveFilters(c).length)pills.push(el('button',{class:'chip clear-pill',type:'button',onclick:function(){
+        DISCOVER.genre='';DISCOVER.years='';DISCOVER.minRating='';DISCOVER.sort=discoverDefaultSort(c);drawFilters();loadPage(true);
+      }},'Clear filters'));
+      filterRow.replaceChildren.apply(filterRow,pills);
+      if(c.keyword){
+        keywordInput.value=DISCOVER.keyword;
+        keywordInput.onkeydown=function(e){if(e.key==='Enter'){DISCOVER.keyword=keywordInput.value.trim();loadPage(true)}};
+        extraRow.replaceChildren(el('span',{class:'meta',text:'Category keyword'}),keywordInput,button('Apply',function(){DISCOVER.keyword=keywordInput.value.trim();loadPage(true)}));
+        extraRow.hidden=false;
+      }else{extraRow.replaceChildren();extraRow.hidden=true}
+    }
+    async function loadPage(reset){
+      if(reset){seq++;results=[];page=1;pages=1;grid.replaceChildren();more.hidden=true;loading=false}
+      if(loading)return;
+      loading=true;
+      var my=seq;
+      var c=discoverCurrent();
+      var nextPage=reset?1:page+1;
+      if(c.keyword&&!DISCOVER.keyword.trim()){status.textContent='Enter a keyword for the custom category.';loading=false;return}
+      var q=new URLSearchParams({type:DISCOVER.type,catalog:DISCOVER.catalog,page:String(nextPage),region:DISCOVER.region});
+      if(DISCOVER.genre)q.set('genre',DISCOVER.genre);
+      if(DISCOVER.years&&c.years)q.set('years',DISCOVER.years);
+      if(DISCOVER.minRating)q.set('minRating',DISCOVER.minRating);
+      if(DISCOVER.sort)q.set('sort',DISCOVER.sort);
+      if(c.episodes)q.set('cap',DISCOVER.cap);
+      if(c.keyword)q.set('keyword',DISCOVER.keyword.trim());
+      status.textContent='Loading Discover…';
+      try{
+        var r=await api('/metadata/discover?'+q);
+        if(!bar.isConnected||my!==seq)return;
+        var items=Array.isArray(r.results)?r.results:[];
+        var instant=discoverInstantOn(c);
+        if(instant&&items.length){
+          for(var i=0;i<items.length;i+=3){
+            var batch=items.slice(i,i+3);
+            status.textContent='Checking instant links… '+Math.min(i+3,items.length)+' / '+items.length;
+            await Promise.all(batch.map(async function(entry){
+              var key=entry.mediaType+':'+entry.tmdbId;
+              if(instantCache[key]!==undefined)return;
+              try{
+                var check=await api('/web/play/discover-'+entry.mediaType+'-'+entry.tmdbId+'?availability=1',{method:'POST',body:{season:1,episode:1}});
+                instantCache[key]=typeof check.instant==='boolean'?check.instant:false;
+              }catch(err){instantCache[key]=false}
+            }));
+            if(my!==seq)return;
+          }
+        }
+        page=nextPage;pages=Number(r.pages)||1;
+        results=results.concat(items);
+        var visible=instant?results.filter(function(entry){return instantCache[entry.mediaType+':'+entry.tmdbId]===true}):results;
+        grid.replaceChildren.apply(grid,visible.map(function(entry){
+          return tile(entry,{onclick:function(){if(entry.mediaType==='series')openSeriesPicker(entry);else play(entry)}});
+        }));
+        more.hidden=page>=pages;
+        status.textContent=visible.length?(visible.length+' title'+(visible.length===1?'':'s')+' loaded'+(pages>1?' · page '+page+' of '+pages:'')):(instant?'No instant titles on this page. Try Load more or turn off Instant only.':'No titles match these filters.');
+      }catch(e){
+        if(my===seq){status.textContent=e.message;more.hidden=true}
+      }finally{
+        if(my===seq)loading=false;
+      }
+    }
+    ensureDiscoverServices(DISCOVER.type).then(function(){drawFilters();loadPage(true)});
+  }
+
   async function viewHome(root){
     var p=el('div',{class:'page'});
     p.append(el('div',{id:'pairing-banner'}));
@@ -508,7 +734,7 @@ const APP_JS = String.raw`
 
   function shell(){
     var menu=el('nav',{class:'menu','aria-label':'Player pages'},
-      [['home','Home'],['library','Library'],['history','History']].map(function(item){
+      [['home','Home'],['discover','Discover'],['library','Library'],['history','History']].map(function(item){
         return el('a',{class:'menu-link',href:'#/'+item[0],'data-view':item[0],text:item[1]});
       }),
       el('a',{class:'menu-link system',href:PREFIX+'/console',title:'Open the AtlasMedia Server Console',text:'System'}));
@@ -531,7 +757,7 @@ const APP_JS = String.raw`
     window.scrollTo(0,0);
     var content=el('div');
     view.replaceChildren(content);
-    var fn=currentView==='library'?viewLibrary:currentView==='history'?viewHistory:viewHome;
+    var fn=currentView==='discover'?viewDiscover:currentView==='library'?viewLibrary:currentView==='history'?viewHistory:viewHome;
     fn(content).catch(function(e){
       content.replaceChildren(el('div',{class:'status',text:e.message||'Unable to load this page.'}));
     });
