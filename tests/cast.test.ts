@@ -142,6 +142,9 @@ test('web player is rebranded as AtlasMedia with its own logo and glass overlays
   assert.ok(html.includes("AtlasMedia · Library"));
   assert.ok(html.includes("Vista") === false);
   assert.ok(html.includes("⚡ Instant only"));
+  // Discover catalog grouping must dedupe the base (empty) group.
+  assert.ok(html.includes("var groups=[];\n      defs.forEach(function(d){var g=d.group||'';if(groups.indexOf(g)<0)groups.push(g)});"));
+  assert.ok(html.includes("class:'catalog-group'"));
 });
 
 test('Cast protobuf and framing round-trip', () => {

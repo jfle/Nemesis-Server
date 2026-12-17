@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.1
+
+**Fixed the Discover catalog chips duplicating over and over.** The catalog strip grouped entries with a condition that treated the empty base group as missing on every item, so Popular/Trending/etc. were emitted once per base catalog (five to six repeated copies). Groups are now collected uniquely and rendered as clean labeled rows: base catalogs, Categories and Services, with mobile rows wrapping under the label. Filters/logic are unchanged; a regression test asserts each catalog chip is emitted only once.
+
 ## 1.18.0
 
 **Discover is back in the web player, with the Android player's filters.** The glass menu bar now has **Home, Discover, Library, History, System**. Discover uses the same catalog groups and filters as AtlasMedia Player: Movies/Series type switching; catalog chips for Popular, Trending this week, New releases/New series, Top rated, Greek and Limited series (series, with episode cap); Categories for Documentaries and the factual themes (Reality, Speed, Restoration, Auctions & storage, Science & nature), plus a custom keyword category; dynamic streaming-service catalogs for the profile region; glass filter pills opening an option sheet for Genre, Year (recent years/decades/Before 1980), Rating (6+/7+/8+), Sort (Popular/Highest rated/Newest/Oldest) and Episodes; Instant-only toggle with availability checking and caching; Clear filters; Load more. Tiles play/cast immediately (movies direct, series via the episode picker) in the same glass UI. Invalid filters are hidden per catalog, matching the Android behavior.
