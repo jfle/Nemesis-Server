@@ -134,6 +134,15 @@ paths:
           description: HTML page
         '404':
           description: Browser pages disabled
+  /history:
+    get:
+      summary: Browser player, History page (Cast & Remote web player)
+      security: []
+      responses:
+        '200':
+          description: HTML page
+        '404':
+          description: Browser pages disabled
   /web-player:
     get:
       summary: Browser media player

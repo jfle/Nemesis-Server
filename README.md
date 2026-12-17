@@ -68,7 +68,8 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   with Undo. It streams through your AIOStreams link, set in the add-on's
   `aiostreams_url` option. Full Discover/Search/Library browsing stays in the
   Android AtlasMedia Player; library/history/import/admin tools stay in the
-  Console.
+  Console. A glass menu bar switches between **Home**, **Library**, **History**
+  and **System** (which opens the Server Console) inside the same UI.
 - **Cast with subtitles** from the web player or the Home Assistant
   `nemesis_player.cast` service to a Google Cast device on the home network.
   The active subtitle track, timing offset and translation travel with the

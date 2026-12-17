@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.0
+
+**Glass menu bar in the Cast & Remote web player: Home, Library, History and System.** A frosted segmented menu now sits in the top bar on every page (full-width touch row under the brand on phones). **Home** keeps the welcome panel and Continue watching; **Library** is the searchable Library-to-cast grid with type filter and the series episode picker; **History** shows 30-day viewing stats and recent titles (poster, watched/in-progress badge and progress, episode, plays and date) that can be played/resumed and cast; **System** links straight to the AtlasMedia Server Console. All pages share the same AtlasMedia glass design, top bar, route handling (`#/home`, `#/library`, `#/history`) and existing iPhone cast remote.
+
 ## 1.16.0
 
 **The web player is now a focused Cast & Remote page.** The duplicate Discover, Search, Library and title pages were removed from the browser player; the Android AtlasMedia Player keeps the full TV browsing experience, and the server Console keeps library/history/import/admin tools (all APIs are unchanged and legacy `/discover`, `/search`, `/library` links open the same focused page). The new page has an AtlasMedia glass top bar, a welcome panel, Continue watching, a searchable Library-to-cast grid (movies play directly; series open an episode picker), and an "Open stream or URL" action for local files or links. Starting playback still opens the Cast button and the iPhone-sized glass remote (Play/Pause, seek, ±10s, Skip/Undo, Stop) as soon as a stream is cast. The glass layout is mobile-first with safe-area padding for iPhone screens.

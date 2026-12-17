@@ -34,7 +34,7 @@ test('the console can be disabled for API-only deployments', async () => {
 test('the browser player is served at / and on its page routes', async () => {
   const ctx = await createTestContext();
   try {
-    for (const path of ['/', '/home', '/discover', '/search', '/library']) {
+    for (const path of ['/', '/home', '/discover', '/search', '/library', '/history']) {
       const response = await ctx.app.request(path);
       const body = await response.text();
       assert.equal(response.status, 200, path);

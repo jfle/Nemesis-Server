@@ -1,5 +1,5 @@
 name: AtlasMedia Server
-version: "1.16.0"
+version: "1.17.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.

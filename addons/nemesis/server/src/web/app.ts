@@ -11,7 +11,7 @@ import { PLAYER, PLAYER_EXTRA_CSS } from './player.js';
 import { BRAND_ICON } from './brand.js';
 
 /** Routes that open the player (legacy dashboard button paths are kept as home aliases). */
-export const PLAYER_ROUTES = ['home', 'discover', 'search', 'library'] as const;
+export const PLAYER_ROUTES = ['home', 'discover', 'search', 'library', 'history'] as const;
 
 const APP_CSS = String.raw`
 :root{--bg:#07050d;--bg2:#100a1e;--card:#1a1230;--panel:rgba(22,15,40,.56);--panel-2:rgba(32,22,58,.56);--line:rgba(255,255,255,.11);--text:#f8f5ff;--muted:#a89cc4;
@@ -35,6 +35,17 @@ img{display:block}
 .brand-name{font-size:17px;font-weight:750;letter-spacing:-.025em;line-height:1.15}
 .brand-sub{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
 .top-actions{display:flex;align-items:center;gap:8px}
+.menu{display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--glass-border);border-radius:999px;background:rgba(255,255,255,.055);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.16);overflow-x:auto;max-width:100%}
+.menu-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:650;color:var(--muted);white-space:nowrap;transition:background .16s ease,color .16s ease,box-shadow .16s ease;letter-spacing:-.005em}
+.menu-link:hover{color:var(--text);background:rgba(255,255,255,.08)}
+.menu-link.active{background:linear-gradient(145deg,#fff,#dbc9ff);color:#170f2c;box-shadow:0 8px 22px rgba(170,140,255,.26)}
+.menu-link.system{color:var(--accent);border:1px solid rgba(198,171,255,.22)}
+.menu-link.system:hover{background:rgba(198,171,255,.12);color:#fff}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0 0 24px}
+.stat{padding:16px 18px;border-radius:20px;border:1px solid var(--glass-border);background:rgba(255,255,255,.045);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 12px 28px rgba(0,0,0,.16)}
+.stat-label{font-size:11px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stat-value{font-size:26px;font-weight:750;letter-spacing:-.03em;margin:3px 0 2px}
+.stat-note{font-size:12px;color:var(--muted)}
 main{min-height:calc(100dvh - 68px)}
 .page{max-width:1180px;margin:0 auto;padding:22px 20px calc(54px + env(safe-area-inset-bottom))}
 h1{font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 12px;letter-spacing:-.045em;font-weight:760}
@@ -128,7 +139,9 @@ details[open]>summary{color:var(--text)}
 ::-webkit-scrollbar-track{background:transparent}
 @media (max-width:760px){
   .page{padding:18px 14px calc(42px + env(safe-area-inset-bottom))}
-  .topbar{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+  .topbar{padding:calc(10px + env(safe-area-inset-top)) 14px 10px;flex-wrap:wrap;row-gap:9px}
+  .menu{order:3;width:100%;justify-content:space-between}
+  .menu-link{flex:1;padding:9px 8px;font-size:12px}
   .brand-badge{width:40px;height:40px;border-radius:12px}
   .welcome{padding:20px 18px;border-radius:26px}
   .welcome .brand-badge{width:54px;height:54px;border-radius:17px}
@@ -243,7 +256,19 @@ const APP_JS = String.raw`
     return el('div',{class:'modal-head'},el('div',{style:'flex:1;min-width:0'},el('h2',{text:title}),el('div',{class:'meta',text:subtitle||''})),
       el('button',{class:'btn ghost small modal-close',type:'button',onclick:closeModal},'Close'));
   }
-  function navigate(view){location.hash='#/'+view}
+  var VIEWS=['home','library','history'];
+  function viewFromLocation(){
+    var hash=(location.hash||'').replace(/^#\/?/,'').split('/')[0];
+    if(VIEWS.indexOf(hash)>=0)return hash;
+    if(!location.hash&&START&&VIEWS.indexOf(START)>=0)return START;
+    return 'home';
+  }
+  var currentView=viewFromLocation();
+  function navigate(view){
+    if(VIEWS.indexOf(view)<0)view='home';
+    if((location.hash||'')==='#/'+view){currentView=view;render()}
+    else location.hash='#/'+view;
+  }
   async function afterLogin(){await start()}
   async function loadLibraries(){
     var result=await api('/libraries');
@@ -347,7 +372,34 @@ const APP_JS = String.raw`
     }).catch(function(){section.remove()});
     return section;
   }
-  function librarySection(){
+  function pageIntro(eyebrow,title,lead,extra){
+    return el('section',{class:'welcome'},
+      el('div',{class:'welcome-top'},
+        el('div',{class:'brand-badge'},el('img',{src:BRAND_ICON,alt:'AtlasMedia'})),
+        el('div',null,el('div',{class:'eyebrow',text:eyebrow}),el('h1',{text:title}))),
+      el('p',{class:'lead',text:lead}),
+      extra||null);
+  }
+  function footnote(){
+    return el('footer',{class:'credit'},
+      el('div',null,el('div',{text:'This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from The Movie Database (TMDB).'}),
+        el('div',{text:'AtlasMedia Server is free software under the GNU General Public License version 3 or later, with no warranty. Source code: github.com/jfle/Nemesis-Server.'})));
+  }
+  function formatHistoryDate(value){
+    if(!value)return '';
+    var d=new Date(value);
+    if(isNaN(d.getTime()))return '';
+    return d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  }
+  function formatWatchMinutes(minutes){
+    var value=Number(minutes||0);
+    if(value<60)return Math.round(value)+'m';
+    var hours=Math.floor(value/60),rest=Math.round(value%60);
+    return hours+'h'+(rest?' '+rest+'m':'');
+  }
+  function viewLibrary(root){
+    var p=el('div',{class:'page'});
+    p.append(el('div',{id:'pairing-banner'}));
     var grid=el('div',{class:'grid'});
     var status=el('div',{class:'status',text:'Loading your library…'});
     var query=el('input',{type:'search',class:'searchbox',placeholder:'Search your library','aria-label':'Search your library'});
@@ -368,32 +420,66 @@ const APP_JS = String.raw`
     var timer;
     query.oninput=function(){clearTimeout(timer);timer=setTimeout(draw,150)};
     type.onchange=draw;
+    p.append(pageIntro('AtlasMedia · Library','Library to cast','Pick a movie to play it, or a series to choose an episode, then press Cast to send the video and subtitles to your Google Cast device.',el('div',{class:'toolbar'},query,type)));
+    p.append(grid,status,footnote());
+    root.replaceChildren(p);
+    watchPairing();
     libraryIndex().then(function(idx){items=idx.items.slice().sort(function(a,b){return String(a.title||'').localeCompare(String(b.title||''))});draw()})
       .catch(function(e){status.textContent=e.message});
-    return el('section',{class:'section'},
-      el('div',{class:'section-head'},
-        el('div',null,el('h2',{class:'row-title',text:'Library to cast'}),el('div',{class:'meta',text:'Start a stream here, then choose a Google Cast device. The remote opens automatically.'})),
-        el('div',{class:'toolbar',style:'margin:0'},query,type)),
-      grid,status);
+  }
+  async function viewHistory(root){
+    var p=el('div',{class:'page'});
+    p.append(el('div',{id:'pairing-banner'}));
+    p.append(pageIntro('AtlasMedia · History','History','Your recent viewing from every AtlasMedia player. Pick something to resume or watch again and cast it to your TV.',el('div',{class:'toolbar'},button('Refresh',function(){render()}))));
+    var statsHost=el('div',{class:'stat-grid'});
+    var grid=el('div',{class:'grid'});
+    var status=el('div',{class:'status',text:'Loading history…'});
+    p.append(statsHost,grid,status,footnote());
+    root.replaceChildren(p);
+    watchPairing();
+    try{
+      var loaded=await Promise.all([api('/history?limit=60'),api('/history/stats?days=30').catch(function(){return null}),libraryIndex().catch(function(){return null})]);
+      var entries=loaded[0].items||[],stats=loaded[1],idx=loaded[2];
+      if(stats&&stats.totals){
+        var t=stats.totals;
+        var cards=[
+          ['Watched titles',String(t.watchedTargets||0),'last 30 days'],
+          ['In progress',String(t.inProgressTargets||0),'resumable'],
+          ['Watch time',formatWatchMinutes(t.watchedMinutes||0),'completed playback'],
+          ['Events',String(t.events||0),'recorded']
+        ];
+        statsHost.replaceChildren.apply(statsHost,cards.map(function(c){
+          return el('div',{class:'stat'},el('div',{class:'stat-label',text:c[0]}),el('div',{class:'stat-value',text:c[1]}),el('div',{class:'stat-note',text:c[2]}));
+        }));
+      }
+      if(!entries.length){status.textContent='No viewing history yet. Play something and it will appear here.';return}
+      var nodes=await Promise.all(entries.map(async function(entry){
+        var key=entry.mediaType+':'+entry.tmdbId;
+        var d=(idx&&idx.byKey[key])||await details(entry.mediaType,entry.tmdbId).catch(function(){return null});
+        if(!d)return null;
+        var label=entry.season!=null?'S'+entry.season+' E'+entry.episode:'Movie';
+        var stateText=entry.watched?'Watched':entry.progress?'In progress':'Played';
+        var when=formatHistoryDate(entry.lastWatchedAt);
+        return tile(d,{progress:!entry.watched&&entry.progress?entry.progress:null,badge:entry.watched?'✓':null,
+          sub:[label,stateText,entry.plays?entry.plays+(entry.plays===1?' play':' plays'):'',when].filter(Boolean).join(' · '),
+          onclick:function(){play(d,entry.season==null?undefined:entry.season,entry.episode==null?undefined:entry.episode)}});
+      }));
+      var visible=nodes.filter(Boolean);
+      grid.replaceChildren.apply(grid,visible);
+      status.textContent=visible.length?visible.length+' recent title'+(visible.length===1?'':'s')+' · tap one to play or resume and cast':'No matching titles found.';
+    }catch(e){status.textContent=e.message}
   }
   async function viewHome(root){
     var p=el('div',{class:'page'});
     p.append(el('div',{id:'pairing-banner'}));
     var name=state.me&&state.me.profile?state.me.profile.name:'';
-    p.append(el('section',{class:'welcome'},
-      el('div',{class:'welcome-top'},
-        el('div',{class:'brand-badge'},el('img',{src:BRAND_ICON,alt:'AtlasMedia'})),
-        el('div',null,el('div',{class:'eyebrow',text:'AtlasMedia · Cast & Remote'}),
-          el('h1',{text:name?'Welcome back, '+name:'Your phone is the remote.'}))),
-      el('p',{class:'lead',text:'Pick something to watch, press Cast, and the video, subtitles, intro skipping and remote follow it to your Google Cast device.'}),
+    p.append(pageIntro('AtlasMedia · Cast & Remote',name?'Welcome back, '+name:'Your phone is the remote.','Pick something to watch, press Cast, and the video, subtitles, intro skipping and remote follow it to your Google Cast device.',
       el('div',{class:'toolbar'},
         button('Open stream or URL',function(){playMedia(null)}),
+        button('Open library',function(){navigate('library')}),
         button('Refresh',function(){state.index=null;render()}))));
     p.append(episodeSection());
-    p.append(librarySection());
-    p.append(el('footer',{class:'credit'},
-      el('div',null,el('div',{text:'This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from The Movie Database (TMDB).'}),
-        el('div',{text:'AtlasMedia Server is free software under the GNU General Public License version 3 or later, with no warranty. Source code: github.com/jfle/Nemesis-Server.'}))));
+    p.append(footnote());
     root.replaceChildren(p);
     watchPairing();
   }
@@ -421,21 +507,32 @@ const APP_JS = String.raw`
   }
 
   function shell(){
+    var menu=el('nav',{class:'menu','aria-label':'Player pages'},
+      [['home','Home'],['library','Library'],['history','History']].map(function(item){
+        return el('a',{class:'menu-link',href:'#/'+item[0],'data-view':item[0],text:item[1]});
+      }),
+      el('a',{class:'menu-link system',href:PREFIX+'/console',title:'Open the AtlasMedia Server Console',text:'System'}));
     var header=el('header',{class:'topbar'},
       el('div',{class:'brand'},
         el('div',{class:'brand-badge'},el('img',{src:BRAND_ICON,alt:'AtlasMedia'})),
         el('div',null,el('div',{class:'brand-name',text:'AtlasMedia'}),el('div',{class:'brand-sub',text:'Cast & Remote'}))),
-      el('div',{class:'top-actions'},
-        el('a',{class:'btn small',href:PREFIX+'/console',title:'Server console: library, history, profiles and settings',text:'Console'})));
+      menu);
     app.replaceChildren(header,el('main',{id:'view'}));
   }
   function render(){
     var view=document.getElementById('view');
     if(!view)return;
+    currentView=viewFromLocation();
+    document.querySelectorAll('.menu-link[data-view]').forEach(function(a){
+      var on=a.dataset.view===currentView;
+      a.classList.toggle('active',on);
+      if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+    });
     window.scrollTo(0,0);
     var content=el('div');
     view.replaceChildren(content);
-    viewHome(content).catch(function(e){
+    var fn=currentView==='library'?viewLibrary:currentView==='history'?viewHistory:viewHome;
+    fn(content).catch(function(e){
       content.replaceChildren(el('div',{class:'status',text:e.message||'Unable to load this page.'}));
     });
   }
