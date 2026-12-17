@@ -4,6 +4,7 @@ import type { CastDevice } from './discovery.js';
 import type { CastClientLike } from './client.js';
 import { CastClient } from './client.js';
 import { normalizeCues, toWebVtt, castLanguage, castLanguageName, type Cue } from './vtt.js';
+import { logError, logEvent } from '../logs/index.js';
 
 export type SkipMode = 'auto' | 'button' | 'off';
 
@@ -276,6 +277,10 @@ export class CastManager {
       });
     } catch (error) {
       cleanupFailure();
+      logError('cast', 'Cast load failed', error, {
+        device: device.name, host: device.host, title: input.title, profileId, ownsTicket,
+        subtitles: !!subtitles, markers: markers.length,
+      });
       const message = error instanceof Error && error.message ? error.message : 'Could not start casting on this device.';
       throw new CastError(message, 502);
     }
@@ -301,7 +306,16 @@ export class CastManager {
         const part = session.markers.find(marker => position >= marker.start && position < marker.end - 0.3);
         if (!part || session.played.has(part.kind) || !session.client.seek) return;
         session.played.add(part.kind);
-        await session.client.seek(part.end);
+        try {
+          await session.client.seek(part.end);
+        } catch (error) {
+          session.played.delete(part.kind);
+          logEvent('cast', 'warn', 'Cast auto-skip seek failed', {
+            device: session.device.name, sessionId: session.id, kind: part.kind, from: position, to: part.end,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return;
+        }
         session.position = part.end;
         session.lastSkip = { kind: part.kind, from: position, to: part.end, at: this.now().toISOString() };
       } catch {
@@ -447,6 +461,10 @@ export class CastManager {
       });
     } catch (error) {
       this.subtitles.delete(newToken);
+      logError('cast', 'Cast subtitle reload failed', error, {
+        device: session.device.name, sessionId: session.id, title: session.title,
+        profileId, position, subtitleLang: session.subtitleLang,
+      });
       const message = error instanceof Error && error.message ? error.message : 'Could not refresh subtitles on the Cast device.';
       throw new CastError(message, 502);
     } finally {
@@ -473,6 +491,9 @@ export class CastManager {
       await session.client.seek(to);
     } catch (error) {
       if (part) session.played.delete(part.kind);
+      logError('cast', 'Cast manual skip failed', error, {
+        device: session.device.name, sessionId: session.id, from, to, kind: part?.kind,
+      });
       const message = error instanceof Error && error.message ? error.message : 'The Cast device could not seek.';
       throw new CastError(message, 502);
     }
@@ -491,6 +512,9 @@ export class CastManager {
     try {
       await session.client.seek(position);
     } catch (error) {
+      logError('cast', 'Cast seek failed', error, {
+        device: session.device.name, sessionId: session.id, position,
+      });
       const message = error instanceof Error && error.message ? error.message : 'The Cast device could not seek.';
       throw new CastError(message, 502);
     }

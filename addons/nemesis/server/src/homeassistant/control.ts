@@ -4,8 +4,9 @@ import { createServer, type Socket } from 'node:net';
 import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AuthContext } from '../types.js';
+import { logEvent } from '../logs/index.js';
 
-type Player = { socket: WebSocket; session: string; name: string; state?: string };
+type Player = { socket: WebSocket; session: string; name: string; state?: string; lastError?: string };
 type Authenticate = (token: string) => Promise<AuthContext>;
 const address = /^\/api\/player\/control\/(nemesis_[0-9a-f]{16})$/;
 
@@ -93,6 +94,7 @@ export function attachControl(http: Server, path: string | undefined, authentica
         old?.socket.terminate();
         const player: Player = {socket, session:auth.sessionId, name:id};
         players.set(id,player);
+        logEvent('player', 'info', 'Player connected', {player:id}, `player:${id}`);
         let deadline = setTimeout(() => socket.terminate(), stateTimeout);
         let alive = true;
         socket.on('pong', () => {alive = true});
@@ -108,6 +110,7 @@ export function attachControl(http: Server, path: string | undefined, authentica
           clearTimeout(deadline);
           if (players.get(id) === player) {
             players.delete(id);
+            logEvent('player', 'info', 'Player disconnected', {player:id, name:player.name}, `player:${id}`);
             operations?.offline(player.session);
             emit(id,offline);
           }
@@ -119,6 +122,14 @@ export function attachControl(http: Server, path: string | undefined, authentica
             if (message.event === 'state') {
               if (typeof message.name === 'string') player.name = message.name.slice(0,120);
               deadline.refresh();
+              const ops = message.operations && typeof message.operations === 'object' ? message.operations as Record<string, unknown> : null;
+              const errorText = ops && typeof ops.error === 'string' ? ops.error.trim() : '';
+              if (errorText && errorText !== player.lastError) {
+                logEvent('player', 'warn', `Player reported error: ${errorText}`, {
+                  player: id, name: player.name, playback: typeof message.playback === 'string' ? message.playback : '',
+                }, `player:${player.name || id}`);
+              }
+              player.lastError = errorText;
               operations?.report(player.session, message, line => socket.send(line), id);
               player.state = JSON.stringify(message);
               emit(id,player.state!);

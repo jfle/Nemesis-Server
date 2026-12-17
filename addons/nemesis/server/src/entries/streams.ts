@@ -13,6 +13,7 @@ import ipaddr from 'ipaddr.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { captions, markers, sync, parse, sources, embeddedCues, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
 import { translator as sharedTranslator } from '../ai/shared.js';
+import { logError, logEvent } from '../logs/index.js';
 const translatorOf=()=>sharedTranslator();
 
 const run=promisify(execFile);
@@ -114,7 +115,7 @@ async function segment(e:Entry,n:number){
       '-hls_segment_filename',join(dir,'%d.ts'),join(dir,'index.m3u8'),
       ...(e.nativeIndex===undefined?[]:['-map','0:'+e.nativeIndex,'-c:s','srt','-flush_packets','1','-f','srt',join(dir,'embedded.srt')])],{stdio:'ignore'});
     e.child=child;
-    child.on('error',()=>{if(e.child===child)e.child=undefined});
+    child.on('error',error=>{logError('stream','FFmpeg process failed to start',error,{id:e.id,segment:n});if(e.child===child)e.child=undefined});
     let paused=false;
     const monitor=setInterval(()=>{
       if(e.child!==child||child.exitCode!==null||child.signalCode){clearInterval(monitor);return}
@@ -132,6 +133,7 @@ async function segment(e:Entry,n:number){
     if(!e.child||e.child.exitCode!==null)break;
     await sleep(100);
   }
+  logEvent('stream','warn','FFmpeg segment unavailable',{id:e.id,segment:n,profile:e.profile});
   throw Error();
 }
 function score(label:string){
@@ -147,7 +149,7 @@ type StreamCandidate={url:string,filename:string,score:number};
 async function streamCandidates(type:string,key:string):Promise<StreamCandidate[]>{
   const providers=streamSource();
   if(!providers.length)return [];
-  const groups=await Promise.all(providers.map(async manifest=>{
+  const groups=await Promise.all(providers.map(async (manifest,index)=>{
     try{
       const res=await fetch(manifest.replace(/\/manifest\.json$/,'')+'/stream/'+type+'/'+key+'.json',
         {signal:AbortSignal.timeout(10500),redirect:'error'});
@@ -156,7 +158,10 @@ async function streamCandidates(type:string,key:string):Promise<StreamCandidate[
         const filename=String(s.behaviorHints?.filename||'');
         return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' '))};
       }):[];
-    }catch{return []}
+    }catch(error){
+      logEvent('stream','warn','Stream source lookup failed',{type,key,provider:index,error:error instanceof Error?error.message:String(error)});
+      return [];
+    }
   }));
   const out:StreamCandidate[]=[];const seen=new Set<string>();
   for(const source of groups.flat().sort((a,b)=>b.score-a.score)){
@@ -218,7 +223,13 @@ function translateLive(e:Entry,source:{start:number,end:number,text:string}[],at
     e.translating=true;
     ai.translate(e.profile,batch.map(c=>c.text),'Greek',AbortSignal.timeout(110000))
       .then(lines=>{batch.forEach((c,i)=>done.set(key(c),lines[i]!));e.failures=0})
-      .catch(()=>{e.failures=(e.failures||0)+1})
+      .catch(error=>{
+        e.failures=(e.failures||0)+1;
+        logEvent('translation',(e.failures>=3?'error':'warn'),'Live subtitle translation batch failed',{
+          id:e.id,profile:e.profile,batch:batch.length,failures:e.failures,
+          error:error instanceof Error?error.message:String(error),
+        });
+      })
       .finally(()=>{e.translating=false});
   }
   return {cues,pending:missing.length>0,failed:false};
@@ -281,9 +292,15 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
     for(const t of tokens){
       const e=entries.get(t)!;
       try{await probe(e);chosen=e;chosenTicket=t;break}
-      catch{closeEntry(t)}
+      catch(error){
+        logEvent('stream','warn','Cast source probe failed',{id:key,filename:e.filename,error:error instanceof Error?error.message:String(error)});
+        closeEntry(t);
+      }
     }
-    if(!chosen)throw Error('No playable stream responded. Try again later.');
+    if(!chosen){
+      logEvent('stream','error','No playable stream responded for cast',{id:key,profile:profileId});
+      throw Error('No playable stream responded. Try again later.');
+    }
     const data=await(chosen.subtitle??=captions(chosen,bounded,await canTranslate(chosen)));
     let cues=data.cues;
     let lang=data.lang||'und';
@@ -293,10 +310,16 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
       if(sourceCues.length){
         const ai=translatorOf();
         try{
-          if(!ai)throw Error();
+          if(!ai)throw Error('No translation provider configured');
           const lines=await ai.translate(profileId,sourceCues.map(c=>c.text),'Greek',AbortSignal.timeout(105000));
           cues=sourceCues.map((c,i)=>({...c,text:lines[i]??c.text}));lang='ell';
-        }catch{cues=sourceCues;lang=data.from||'eng'}
+        }catch(error){
+          logEvent('translation','warn','Cast subtitle translation failed; using original language',{
+            id:key,profile:profileId,sourceLang:data.from||'und',cues:sourceCues.length,
+            error:error instanceof Error?error.message:String(error),
+          });
+          cues=sourceCues;lang=data.from||'eng';
+        }
       }else cues=sourceCues;
       if(!data.embedded&&!data.exact&&data.source?.length)timing=data.source;
     }else if(data.embedded&&!cues.length){
@@ -310,7 +333,12 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
         const alignment=await(chosen.alignment??=sync(chosen,timing));
         const shift=alignment?.shift||0;
         if(shift)cues=cues.map(c=>({...c,start:Math.max(0,c.start+shift),end:Math.max(0,c.end+shift)})).filter(c=>c.end>c.start+0.01);
-      }catch{/* keep original timing when alignment is unavailable */}
+      }catch(error){
+        logEvent('sync','warn','Cast subtitle sync alignment failed; keeping original timing',{
+          id:key,profile:profileId,cues:timing.length,
+          error:error instanceof Error?error.message:String(error),
+        });
+      }
     }
     const cuts=chosen.duration?await markers(chosen.id,chosen.duration).catch(()=>[]):[];
     succeeded=true;
@@ -403,7 +431,12 @@ export function registerStreams(app:App){
       }
       if(/^\d{1,5}\.ts$/.test(file))return c.body(new Uint8Array(await segment(e,parseInt(file))),200,{'Content-Type':'video/mp2t'});
       return c.notFound();
-    }catch{return c.json({error:{message:'Source unavailable'}},502)}
+    }catch(error){
+      logError(file==='sync'?'sync':'stream',file==='sync'?'Subtitle sync failed':'Stream request failed',error,{
+        ticket,file,id:e.id,profile:e.profile,
+      });
+      return c.json({error:{message:'Source unavailable'}},502);
+    }
   });
   app.post('/api/web/close/:ticket',requireAuth(),c=>{
     closeEntry(c.req.param('ticket'));

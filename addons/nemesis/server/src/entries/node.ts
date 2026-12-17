@@ -5,6 +5,9 @@ import { registerStreams, prepareCastStream, entryOpen, closeEntry } from './str
 import { registerCastRoutes } from './cast.js';
 import { CastDiscovery, localLanIp } from '../cast/discovery.js';
 import { CastManager } from '../cast/manager.js';
+import { LogStore, logAccessToken, LOG_RETENTION_DAYS } from '../logs/store.js';
+import { setLogStore, logError } from '../logs/index.js';
+import { registerLogRoutes, registerLogReadRoutes } from '../logs/routes.js';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -34,6 +37,14 @@ async function main(): Promise<void> {
   const applied = await migrate(db, migrationsDir);
   if (applied.length > 0) console.log(`Applied migrations: ${applied.join(', ')}`);
 
+  // Persistent structured logs: player diagnostics, translation/stream/sync/cast errors, 5-day retention.
+  const logDir = process.env.NEMESIS_LOG_DIR?.trim() || resolve(dirname(databasePath), 'logs');
+  const logStore = new LogStore({ dir: logDir, retentionDays: LOG_RETENTION_DAYS });
+  await logStore.init();
+  setLogStore(logStore);
+  const logToken = logAccessToken(logDir, process.env.NEMESIS_LOG_TOKEN);
+  process.on('uncaughtExceptionMonitor', error => logError('server', 'Uncaught exception', error));
+
   // Remote access (DynDNS name or static public IP): a second, TLS-only
   // listener for the router to forward. Read the certificate before the
   // apps are built so pairing can hand players its fingerprint.
@@ -62,6 +73,7 @@ async function main(): Promise<void> {
   });
   // Home network listener only: the remote-access app below never gets it.
   registerPlayerSource(app);
+  registerLogRoutes(app, logStore);
   const operations = new Operations(db, !!process.env.NEMESIS_HA_SOCKET || config.allowInsecureConfig);
   await operations.init();
   operations.register(app);
@@ -83,6 +95,8 @@ async function main(): Promise<void> {
     prepareMedia: (profileId, input) => prepareCastStream(profileId, input),
   });
   registerCastRoutes(app, castManager);
+  registerLogReadRoutes(app, logStore, logToken);
+  const logLink = `${castBaseUrl}/logs?token=${logToken}`;
   const port = Number(process.env.PORT ?? 8787);
   const hostname = process.env.HOST ?? '0.0.0.0';
 
@@ -90,6 +104,8 @@ async function main(): Promise<void> {
     console.log(`nemesis-server ${VERSION} listening on http://${info.address}:${info.port}`);
     console.log('config', describeConfig(config));
     console.log(`database ${databasePath}`);
+    console.log(`logs ${logDir} (${LOG_RETENTION_DAYS}-day retention)`);
+    console.log(`AI log link ${logLink}`);
     if (config.allowInsecureConfig) {
       console.warn('NEMESIS_ALLOW_INSECURE_CONFIG is enabled: do not use this in production.');
     }
@@ -101,6 +117,7 @@ async function main(): Promise<void> {
     const publicConfig = publicListenerConfig(config);
     const publicApp = buildApp({ db, config: publicConfig });
     registerPlayerSource(publicApp);
+    registerLogRoutes(publicApp, logStore);
     publicServer = serve(
       {
         fetch: publicApp.fetch,
@@ -203,6 +220,7 @@ async function main(): Promise<void> {
     if (certReload) clearInterval(certReload);
     publicServer?.close();
     castManager.shutdown();
+    setLogStore(null);
     closeControl?.();
     server.close(() => {
       void db.close().finally(() => process.exit(0));

@@ -297,6 +297,18 @@ Turn off `home_assistant_integration` to manage the integration yourself. An
 older copy the add-on replaces is kept in the add-on's `/data/integration-backups`.
 
 
+## Server and player logs (5 days)
+
+The server keeps structured logs for five days in `/data/logs` (daily `.jsonl` files, deleted after five days). It records player diagnostic uploads (errors, subtitle sync steps, translation history), player connect/disconnect and reported errors, plus translation, stream/transmission, subtitle sync, cast and server errors. Secrets such as bearer tokens and API keys are redacted.
+
+The add-on log prints an AI-readable LAN link at startup:
+
+```text
+AI log link http://<homeassistant-ip>:8787/logs?token=<access_token>
+```
+
+The token is generated once and saved in `/data/logs/access_token` (set `NEMESIS_LOG_TOKEN` to choose your own). `GET /logs?token=...` returns plain text, one entry per line. Filters: `since`/`until` (ISO or `30m`, `24h`, `5d`), `category=player,translation,stream,sync,cast,server`, `level=warn,error`, `source`, `q`, `limit`, and `format=json|ndjson`. Signed-in owners can also call `GET /api/logs` with their bearer token. Players upload their diagnostic journals to `POST /api/logs/player` (deduplicated).
+
 ## License and credits
 
 GPL-3.0-or-later; see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This product uses the TMDB API but is not endorsed or certified by TMDB.

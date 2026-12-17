@@ -33,6 +33,7 @@ import { SERVICE_NAME, VERSION } from './version.js';
 import { renderConsole } from './web/console.js';
 import { PLAYER_ROUTES, renderApp } from './web/app.js';
 import { renderDevicePage } from './web/device.js';
+import { logError } from './logs/index.js';
 
 export interface BuildAppOptions extends CreateServicesOptions {
   db: Database;
@@ -93,6 +94,9 @@ export function buildApp(options: BuildAppOptions): App {
     if (error instanceof HttpError) {
       if (error.status >= 500) {
         console.error(`[${requestId}] ${error.code}: ${error.message}`);
+        logError('server', `HTTP ${error.status}: ${error.message}`, undefined, {
+          requestId, method: c.req.method, path: c.req.path, code: error.code,
+        });
       }
       return c.json(
         {
@@ -107,6 +111,7 @@ export function buildApp(options: BuildAppOptions): App {
       );
     }
     console.error(`[${requestId}] unhandled error`, error);
+    logError('server', 'Unhandled server error', error, { requestId, method: c.req.method, path: c.req.path });
     return c.json(
       { error: { code: 'internal_error', message: 'Unexpected server error' }, requestId },
       500,
@@ -330,5 +335,10 @@ const ENDPOINTS = {
     'POST /api/cast/skip',
     'POST /api/cast/seek',
     'POST /api/cast/stop',
+  ],
+  logs: [
+    'POST /api/logs/player',
+    'GET /api/logs',
+    'GET /logs?token=...',
   ],
 };

@@ -1,6 +1,7 @@
 import { parseJsonColumn, type Database } from '../db/types.js';
 import { badRequest } from '../util/errors.js';
 import { SecretBox, isSealed } from '../util/secretbox.js';
+import { logEvent } from '../logs/index.js';
 
 export type ProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek';
 
@@ -227,7 +228,11 @@ export class AiService {
         try {
           translated = await run(provider, batch, language, signal);
           break;
-        } catch {
+        } catch (error) {
+          logEvent('translation', 'warn', `Translation provider ${provider.id} failed on a batch`, {
+            provider: provider.id, kind: provider.kind, language, batch: batch.length,
+            error: error instanceof Error ? error.message : String(error),
+          });
           signal.throwIfAborted();
         }
       }

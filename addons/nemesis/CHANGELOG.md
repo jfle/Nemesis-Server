@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.0
+
+**The server keeps logs for five days, ready for an AI to read over the LAN.** Structured entries are written as daily JSONL files under `logs/` in the add-on data folder (`/data/logs`, automatically included in backups) and older than five days are removed. Captured categories:
+
+- `player`: player diagnostic uploads (errors/crashes with stack frames, subtitle sync log, translation history), player connect/disconnect and reported playback errors.
+- `translation`: server translation requests/failures, provider batch failures, live browser translation failures and cast translation fallback.
+- `stream`: stream source lookup failures, FFmpeg segment failures/timeouts, cast source probe failures, `/api/web/media` request failures.
+- `sync`: subtitle sync alignment failures and player sync-journal entries.
+- `cast` and `server`: cast LOAD/reload/seek failures and unhandled server errors.
+
+**Player logs**: AtlasMedia Player ships its bounded diagnostic journals to `POST /api/logs/player` every 20 seconds when changed; the server deduplicates entries by content, so restarts or retries do not duplicate lines. Older player versions that do not upload yet still have their connection events and reported errors logged.
+
+**AI-readable LAN link**: the add-on log prints a link like `http://<homeassistant-ip>:8787/logs?token=<token>` (the token is generated once and saved in `/data/logs/access_token`, or set `NEMESIS_LOG_TOKEN`). Opening it returns plain text with one entry per line (header explains range/retention/filters). Query parameters: `since`/`until` (ISO or `30m`, `24h`, `5d`), `category` (comma list, e.g. `player,translation,stream,sync`), `level` (`debug,info,warn,error`), `source`, `q`, `limit` (default 2000, max 20000), and `format=text|json|ndjson`. Signed-in owners can also use `GET /api/logs` with their bearer token.
+
 ## 1.13.0
 
 **Intro and recap skipping keeps working while casting.** Cast sessions now poll the Cast device's playback position (media `GET_STATUS`) and, in auto mode, send a Cast `SEEK` to the end of an intro/recap marker when playback enters it. The web player sends its loaded markers and intro-skip mode with the cast, and the **Skip** and **Undo** buttons control the Cast device while casting. Home Assistant casts fetch the episode markers server-side and default to auto skip; `nemesis_player.cast` accepts optional `skip_mode` (`auto`, `button`, `off`).

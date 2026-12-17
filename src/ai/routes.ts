@@ -3,6 +3,7 @@ import { authOf, servicesOf } from '../http/context.js';
 import { readJsonBody } from '../http/body.js';
 import { requireAuth } from '../http/middleware.js';
 import { forbidden, HttpError } from '../util/errors.js';
+import { logError, logEvent } from '../logs/index.js';
 import { AiService } from './service.js';
 
 export function registerAiRoutes(app: App, ai: AiService): void {
@@ -32,10 +33,24 @@ export function registerAiRoutes(app: App, ai: AiService): void {
     }
     if (!language || language.length > 40) return c.json({ error: { message: 'Choose a target language.' } }, 400);
     c.header('Cache-Control', 'private, no-store');
+    const profileId = authOf(c).profileId;
+    const started = Date.now();
     try {
-      return c.json({ lines: await ai.translate(authOf(c).profileId, lines as string[], language, c.req.raw.signal) });
+      const translated = await ai.translate(profileId, lines as string[], language, c.req.raw.signal);
+      logEvent('translation', 'info', 'Server translation completed', {
+        profileId, language, lines: lines.length, ms: Date.now() - started,
+      });
+      return c.json({ lines: translated });
     } catch (error) {
-      if (error instanceof HttpError) throw error;
+      if (error instanceof HttpError) {
+        logEvent('translation', error.status >= 500 ? 'error' : 'warn', `Server translation unavailable: ${error.message}`, {
+          profileId, language, lines: lines.length, status: error.status, ms: Date.now() - started,
+        });
+        throw error;
+      }
+      logError('translation', 'Server translation failed', error, {
+        profileId, language, lines: lines.length, ms: Date.now() - started,
+      });
       return c.json({ error: { code: 'translation_failed', message: 'Server translation failed. Check the provider configuration and try again.' } }, 502);
     }
   });

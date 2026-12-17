@@ -75,6 +75,10 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   `translation_providers` to fix their order. Every client translates
   through the server, so no device stores or sends a provider key.
 
+### Five-day logs, readable by AI over the LAN
+- Structured logs stay for five days in `/data/logs`: player diagnostics and errors, translation failures, stream/transmission errors, subtitle sync failures and Cast errors.
+- Open the LAN link printed at startup (`http://<homeassistant-ip>:8787/logs?token=<token>`) for plain text one entry per line; filter with `since`, `category`, `level`, `source`, `q`, `limit` or get JSON with `format=json`. Token lives in `/data/logs/access_token`.
+
 ### Cinema mode built in
 - With the Mosquitto broker add-on running, every AtlasMedia player gets
   **Playback active**, **Playing**, **Paused**, **Buffering** and **Player
