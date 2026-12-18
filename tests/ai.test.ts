@@ -65,6 +65,86 @@ test('one DeepSeek key in the server settings serves every profile and never rea
   }
 });
 
+test('a profile provider with the same id as the server key is not tried as a fallback', async (t) => {
+  const ctx = await createTestContext({ config: { deepseekApiKey: 'sk-server-secret', deepseekModel: 'deepseek-flash' } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const put = await ctx.app.request('/api/ai', {
+      method: 'PUT', headers: json(account.headers),
+      body: JSON.stringify({ providers: [{ id: 'deepseek', key: 'sk-stale-profile' }] }),
+    });
+    assert.equal(put.status, 200);
+    const summary = await (await ctx.app.request('/api/ai', { headers: account.headers })).json() as any;
+    assert.deepEqual(summary.providers.map((p: any) => p.id), ['deepseek']);
+    assert.equal(summary.providers[0].source, 'server');
+
+    const seen: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      seen.push((init.headers as Record<string, string>).Authorization);
+      return Response.json({ error: { message: 'unauthorized' } }, { status: 401 });
+    });
+    const response = await ctx.app.request('/api/ai/translate', {
+      method: 'POST', headers: json(account.headers),
+      body: JSON.stringify({ lines: ['Good evening'], language: 'Greek' }),
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(seen, ['Bearer sk-server-secret']);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('an incomplete provider reply is retried by splitting the batch on the same provider', async (t) => {
+  const ctx = await createTestContext({ config: { deepseekApiKey: 'sk-server-secret', deepseekModel: 'deepseek-flash' } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const calls: number[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      const prompt = String(body.messages?.[0]?.content ?? '');
+      const payload = JSON.parse(prompt.slice(prompt.lastIndexOf('{')));
+      const lines = payload.lines as string[];
+      calls.push(lines.length);
+      const translated = lines.length > 2 ? ['GR ' + lines[0]] : lines.map(x => 'GR ' + x);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ lines: translated }) } }] });
+    });
+    const response = await ctx.app.request('/api/ai/translate', {
+      method: 'POST', headers: json(account.headers),
+      body: JSON.stringify({ lines: ['One', 'Two', 'Three', 'Four'], language: 'Greek' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { lines: ['GR One', 'GR Two', 'GR Three', 'GR Four'] });
+    assert.deepEqual(calls, [4, 2, 2]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a provider reply with invalid JSON is retried with smaller batches', async (t) => {
+  const ctx = await createTestContext({ config: { deepseekApiKey: 'sk-server-secret', deepseekModel: 'deepseek-flash' } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const calls: number[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      const prompt = String(body.messages?.[0]?.content ?? '');
+      const lines = JSON.parse(prompt.slice(prompt.lastIndexOf('{'))).lines as string[];
+      calls.push(lines.length);
+      const content = lines.length > 1 ? '{"lines": ["cut off' : JSON.stringify({ lines: lines.map(x => 'GR ' + x) });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const response = await ctx.app.request('/api/ai/translate', {
+      method: 'POST', headers: json(account.headers),
+      body: JSON.stringify({ lines: ['One', 'Two'], language: 'Greek' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { lines: ['GR One', 'GR Two'] });
+    assert.deepEqual(calls, [2, 1, 1]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('without a server key, translation reports that nothing is configured', async () => {
   const ctx = await createTestContext();
   try {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.3
+
+**Fixed built-in subtitle translation stopping midway when a provider returns a bad batch.** Chat models occasionally return an incomplete or malformed JSON reply for some subtitle batches (for example DeepSeek dropping or merging a line). The server now retries such a reply on the same provider by splitting the batch in half and translating the parts, recursively down to single lines, before failing over to another provider. This keeps the rest of a long built-in translation running instead of returning an error that stops the player after its retries.
+
+**Server-managed translation key is no longer shadowed by a stale profile key.** When the add-on's DeepSeek key was configured, an older per-profile DeepSeek entry with the same id was still tried as a fallback and returned 401, so any primary hiccup escalated into a failed batch. The server now keeps its own provider for that id and ignores duplicate profile entries with the same id; other profile providers (OpenAI, Gemini, etc.) remain available as fallbacks.
+
 ## 1.18.2
 
 **Fixed paired TVs and tablets losing their server session and library after a dropped refresh response.** AtlasMedia Player refreshes its access token every 12 minutes (or after a `401`). If the server rotated the refresh token but the response was lost, retried by OkHttp, or arrived after a concurrent duplicate request, the client presented the old token again; the server treated that as reuse and revoked the whole session family, so the TV/tablet showed a disconnected server and empty library until re-paired. Refresh rotation is now idempotent while the successor token is unused: a retried request receives the same successor and the session stays alive. Refresh tokens are sealed at rest (AES-GCM, key derived from the server token secret) so the same successor can be returned without storing plaintext. Replaying an older token after its successor has actually been rotated is still treated as theft and revokes the session; login/logout, device pairing and all existing sessions keep working. New migration: `0008_refresh_token_replay.sql`. Devices already revoked by the old behavior must be paired once more after this update.
