@@ -291,6 +291,18 @@ export class LibraryService {
     };
   }
 
+  /** Items whose metadata or UI state changed since [since] (ISO timestamp); includes removed/hidden items so clients can drop them. */
+  async changedItems(profileId: string, libraryId: string, since: string): Promise<LibraryItem[]> {
+    await this.requireLibrary(profileId, libraryId);
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT} WHERE i.library_id = ?
+         AND (i.updated_at >= ? OR COALESCE(s.updated_at, '') >= ? OR COALESCE(ms.updated_at, '') >= ?)
+       ORDER BY i.updated_at DESC`,
+      [profileId, profileId, profileId, libraryId, since, since, since],
+    );
+    return rows.map(rowToLibraryItem);
+  }
+
   async getItem(profileId: string, itemId: string): Promise<LibraryItem> {
     const row = await this.db.queryOne<ItemRow>(
       `${ITEM_SELECT} WHERE i.id = ? AND l.profile_id = ?`,

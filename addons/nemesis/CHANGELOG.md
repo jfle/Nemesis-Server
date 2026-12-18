@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.0
+
+**Incremental library sync for paired players.** New `GET /api/sync/library` returns the default library, history and continue-watching in one round-trip. The first call is a full snapshot with a `cursor`; later calls with `?since=<cursor>` return only the library items, removals and history targets that changed, while continue-watching stays a small whole list. This lets AtlasMedia Player update its cached library in the background without re-downloading everything and keeps the Library page fast while scrolling.
+
 ## 1.18.3
 
 **Fixed built-in subtitle translation stopping midway when a provider returns a bad batch.** Chat models occasionally return an incomplete or malformed JSON reply for some subtitle batches (for example DeepSeek dropping or merging a line). The server now retries such a reply on the same provider by splitting the batch in half and translating the parts, recursively down to single lines, before failing over to another provider. This keeps the rest of a long built-in translation running instead of returning an error that stops the player after its retries.

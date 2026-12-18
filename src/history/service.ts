@@ -405,6 +405,41 @@ export class HistoryService {
     };
   }
 
+  /** Latest history entries for targets that received an event recorded at or after [since]. */
+  async historyChangedSince(profileId: string, since: string): Promise<HistoryEntry[]> {
+    const latestCtes = LATEST_EVENTS_CTE.trim().replace(/^WITH\s+/i, '');
+    const rows = await this.db.query<EventRow & { plays: number; first_seen: string }>(
+      `WITH changed AS (
+         SELECT DISTINCT media_type, tmdb_id, COALESCE(season, -1) AS s, COALESCE(episode, -1) AS ep
+           FROM viewing_events
+          WHERE profile_id = ? AND recorded_at >= ?
+       ),
+       ${latestCtes},
+       aggregates AS (
+         SELECT media_type, tmdb_id, COALESCE(season, -1) AS s, COALESCE(episode, -1) AS ep,
+                COUNT(*) AS plays, MIN(occurred_at) AS first_seen
+           FROM viewing_events
+          WHERE profile_id = ?
+          GROUP BY media_type, tmdb_id, COALESCE(season, -1), COALESCE(episode, -1)
+       )
+       SELECT l.*, aggregates.plays, aggregates.first_seen
+         FROM latest l
+         JOIN changed c
+           ON c.media_type = l.media_type
+          AND c.tmdb_id = l.tmdb_id
+          AND c.s = COALESCE(l.season, -1)
+          AND c.ep = COALESCE(l.episode, -1)
+         JOIN aggregates
+           ON aggregates.media_type = l.media_type
+          AND aggregates.tmdb_id = l.tmdb_id
+          AND aggregates.s = COALESCE(l.season, -1)
+          AND aggregates.ep = COALESCE(l.episode, -1)
+        ORDER BY l.occurred_at DESC, l.recorded_at DESC, l.id DESC`,
+      [profileId, since, profileId, profileId],
+    );
+    return rows.map(rowToHistoryEntry);
+  }
+
   async continueWatching(profileId: string, limit = 20, windowDays?: number): Promise<ContinueWatchingEntry[]> {
     const days = windowDays ?? this.config.continueWatchingDays;
     const since = new Date(this.now().getTime() - days * 24 * 60 * 60 * 1000).toISOString();

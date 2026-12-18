@@ -1880,6 +1880,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/sync/library:
+    get:
+      tags: [data]
+      summary: Incremental library, history and continue-watching sync for paired players
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+          description: Previous response cursor; omitted for the initial full snapshot
+      responses:
+        "200":
+          description: Changed items, removed items, changed history, continue-watching and next cursor
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/export:
     get:
       tags: [data]

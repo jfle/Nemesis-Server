@@ -20,6 +20,7 @@ import { registerLibraryRoutes } from './library/routes.js';
 import { registerListRoutes } from './lists/routes.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
 import { registerSettingsRoutes } from './settings/routes.js';
+import { registerSyncRoutes } from './sync/routes.js';
 import { registerExportRoutes } from './export/routes.js';
 import { registerReleasesRoutes } from './releases/routes.js';
 import { registerRealtimeRoutes } from './http/realtime.js';
@@ -216,6 +217,7 @@ export function buildApp(options: BuildAppOptions): App {
   registerProfileRoutes(app);
   registerLibraryRoutes(app);
   registerHistoryRoutes(app);
+  registerSyncRoutes(app);
   registerRatingRoutes(app);
   registerListRoutes(app);
   registerImportRoutes(app);
@@ -283,6 +285,7 @@ const ENDPOINTS = {
     'POST /api/library/items/:itemId/dismiss',
     'POST /api/library/dismissals',
   ],
+  sync: ['GET /api/sync/library'],
   viewing: [
     'POST /api/viewing/sessions',
     'POST /api/viewing/sessions/:sessionId/end',
