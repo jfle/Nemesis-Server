@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.0
+
+**OpenCode Go translation provider.** `translation_providers` can now list the built-in `opencode-go` provider, which calls the Go-only gateway `https://opencode.ai/inference/go/openai/v1` with an OpenCode Go API key (default model `deepseek-v4.1-flash`, optional `model`). Requests identify the server with its own User-Agent, send a stable `x-opencode-session` per profile, use JSON output and disable DeepSeek thinking for translation so requests stay quick and consume only the Go allowance. Failed provider responses now log their status and error message for easier diagnosis.
+
 ## 1.19.0
 
 **Incremental library sync for paired players.** New `GET /api/sync/library` returns the default library, history and continue-watching in one round-trip. The first call is a full snapshot with a `cursor`; later calls with `?since=<cursor>` return only the library items, removals and history targets that changed, while continue-watching stays a small whole list. This lets AtlasMedia Player update its cached library in the background without re-downloading everything and keeps the Library page fast while scrolling.

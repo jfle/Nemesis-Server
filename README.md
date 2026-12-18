@@ -82,8 +82,9 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   AtlasMedia branding across every page.
 - **One subtitle-translation key for every screen.** Set a DeepSeek key once
   in the add-on's `deepseek_api_key` option, or list providers in
-  `translation_providers` to fix their order. Every client translates
-  through the server, so no device stores or sends a provider key.
+  `translation_providers` to fix their order (including `opencode-go` with an
+  OpenCode Go subscription key). Every client translates through the server,
+  so no device stores or sends a provider key.
 
 ### Five-day logs, readable by AI over the LAN
 - Structured logs stay for five days in `/data/logs`: player diagnostics and errors, translation failures, stream/transmission errors, subtitle sync failures and Cast errors.

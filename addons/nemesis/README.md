@@ -37,7 +37,7 @@ database and token secret live in the add-on's `/data` and are kept.
 | `tmdb_read_token` | TMDB API read token for movie/TV metadata lookups in the player, console and library. Needed for Discover and Search. |
 | `aiostreams_url` | Your AIOStreams manifest link, the same one you add to the AtlasMedia player. The browser player streams through it. Optional: without it you can browse but not play in the browser. |
 | `deepseek_api_key` | Optional. One DeepSeek API key for subtitle translation, used by the browser player and every paired AtlasMedia player. No device needs its own key: the key stays on the server and every client translates through it. |
-| `translation_providers` | Optional. Ordered JSON array of translation providers, for example `[{"id":"openai","key":"sk-…"},{"id":"deepseek","key":"sk-…"}]`. Fixes the providers and their order for every profile. Leave empty to use `deepseek_api_key` and any providers already saved for a profile. |
+| `translation_providers` | Optional. Ordered JSON array of translation providers, for example `[{"id":"openai","key":"sk-…"},{"id":"deepseek","key":"sk-…"}]` or `[{"id":"opencode-go","key":"oc_sk_…"}]` for an OpenCode Go subscription (default model `deepseek-v4.1-flash`; add `"model":"glm-5.3-flash"` to pick another Go model). Fixes the providers and their order for every profile. Leave empty to use `deepseek_api_key` and any providers already saved for a profile. |
 | `token_secret` | Secret (≥ 32 characters) signing auth tokens. **Leave empty** and the add-on auto-generates one on first start and persists it to `/data/token_secret` (mode `0600`), so sessions survive restarts. If you set your own, keep it secret — changing it later invalidates every existing login. |
 | `public_base_url` | Base URL for calendar subscriptions and the fallback `/device` page. Leave empty (recommended): the add-on uses `nabu_casa_url` + its ingress path when set, otherwise this host's home network address on port 8787. |
 | `nabu_casa_url` | Leave empty (recommended): the add-on asks Home Assistant Cloud for its remote address itself. Otherwise your Home Assistant Cloud remote-UI origin, e.g. `https://your-instance.ui.nabu.casa` (Settings → Home Assistant Cloud → Remote UI). Used to derive the public URL when `public_base_url` is empty, so pairing QR codes work from any network. |
@@ -81,6 +81,17 @@ ask the server for the lines.
 
 `deepseek_api_key` remains a shortcut for a single DeepSeek provider; it is
 used first, followed by any providers a profile adds.
+
+An **OpenCode Go** subscription can be used instead, with a personal API key
+from the OpenCode Console (`API keys` → Create API key):
+
+```json
+[{"id":"opencode-go","key":"oc_sk_...","model":"deepseek-v4.1-flash"}]
+```
+
+The `model` field is optional (default `deepseek-v4.1-flash`). The server calls
+the Go-only gateway `https://opencode.ai/inference/go/openai/v1` with the
+client headers OpenCode Go expects, so requests use the Go allowance.
 
 ## Remote access (DynDNS or static public IP)
 

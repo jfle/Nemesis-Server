@@ -204,6 +204,69 @@ test('TRANSLATION_PROVIDERS fixes the provider order for every client', async (t
   }
 });
 
+test('OpenCode Go providers use the Go gateway with client headers and a stable session id', async (t) => {
+  const providers = JSON.stringify([{ id: 'opencode-go', key: 'oc_sk_go', enabled: true }]);
+  const ctx = await createTestContext({ config: { translationProviders: providers } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    const summary = await (await ctx.app.request('/api/ai', { headers: account.headers })).json() as any;
+    assert.equal(summary.configured, true);
+    assert.equal(summary.server, true);
+    assert.equal(summary.editable, false);
+    assert.equal(summary.providers[0].id, 'opencode-go');
+    assert.equal(summary.providers[0].label, 'OpenCode Go (server)');
+    assert.equal(summary.providers[0].baseUrl, 'https://opencode.ai/inference/go/openai/v1');
+    assert.equal(summary.providers[0].model, 'deepseek-v4.1-flash');
+    assert.equal(summary.providers[0].hasKey, true);
+    assert.doesNotMatch(JSON.stringify(summary), /oc_sk_go/);
+
+    const seen: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      seen.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ lines: ['Καλησπέρα'] }) } }] });
+    });
+    for (let i = 0; i < 2; i += 1) {
+      const response = await ctx.app.request('/api/ai/translate', {
+        method: 'POST', headers: json(account.headers),
+        body: JSON.stringify({ lines: ['Good evening'], language: 'Greek' }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { lines: ['Καλησπέρα'] });
+    }
+    assert.equal(seen.length, 2);
+    for (const call of seen) {
+      assert.equal(call.url, 'https://opencode.ai/inference/go/openai/v1/chat/completions');
+      assert.equal(call.headers.Authorization, 'Bearer oc_sk_go');
+      assert.equal(call.headers['User-Agent'], 'atlasmedia-server/1.0');
+      assert.match(call.headers['x-opencode-session'], /^ses_atlasmedia_[0-9a-f]{24}$/);
+      assert.equal(call.body.model, 'deepseek-v4.1-flash');
+      assert.deepEqual(call.body.response_format, { type: 'json_object' });
+      assert.deepEqual(call.body.thinking, { type: 'disabled' });
+    }
+    assert.equal(seen[0].headers['x-opencode-session'], seen[1].headers['x-opencode-session']);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a failed provider response keeps its status and message for the logs', async (t) => {
+  const ctx = await createTestContext({ config: { deepseekApiKey: 'sk-server-secret', deepseekModel: 'deepseek-flash' } });
+  try {
+    const account = await seedAccount(ctx.services, ctx.config);
+    t.mock.method(globalThis, 'fetch', async () => Response.json(
+      { type: 'error', error: { type: 'EntitlementError', message: 'OpenCode Go subscription required.' } }, { status: 403 },
+    ));
+    const response = await ctx.app.request('/api/ai/translate', {
+      method: 'POST', headers: json(account.headers),
+      body: JSON.stringify({ lines: ['Good evening'], language: 'Greek' }),
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: { code: 'translation_failed', message: 'Server translation failed. Check the provider configuration and try again.' } });
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('only a profile owner can change the translation providers', async () => {
   const ctx = await createTestContext();
   try {
