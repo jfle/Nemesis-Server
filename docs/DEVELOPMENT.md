@@ -208,10 +208,14 @@ are minted three ways — identical token format and profile scoping after that:
 All paths return `{ accessToken, refreshToken, expiresIn, profile, profiles }`.
 
 - Access tokens are short-lived HMAC JWTs (`ACCESS_TOKEN_TTL_SECONDS`,
-  default 15 min). Refresh tokens are opaque, rotated on every use, and reuse
-  of a rotated token revokes the whole session. Device-paired sessions keep
-  their 180-day refresh lifetime across rotations; other sessions use
-  `REFRESH_TOKEN_TTL_DAYS` (default 30).
+  default 15 min). Refresh tokens are opaque and rotated on every use. A
+  retried request presenting the previous token while its successor is still
+  unused gets that same successor back (idempotent rotation), so a dropped
+  response or network retry does not sign the device out; once the successor
+  has been used, replaying an older token revokes the whole session. Refresh
+  tokens are sealed at rest. Device-paired sessions keep their 180-day refresh
+  lifetime across rotations; other sessions use `REFRESH_TOKEN_TTL_DAYS`
+  (default 30).
 - Send `Authorization: Bearer <accessToken>` on every `/api/*` request.
 - The profile a request acts on comes from the token (`pid` claim), never from
   a client-supplied id. A new session starts on the account's most recently

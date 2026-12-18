@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.2
+
+**Fixed paired TVs and tablets losing their server session and library after a dropped refresh response.** AtlasMedia Player refreshes its access token every 12 minutes (or after a `401`). If the server rotated the refresh token but the response was lost, retried by OkHttp, or arrived after a concurrent duplicate request, the client presented the old token again; the server treated that as reuse and revoked the whole session family, so the TV/tablet showed a disconnected server and empty library until re-paired. Refresh rotation is now idempotent while the successor token is unused: a retried request receives the same successor and the session stays alive. Refresh tokens are sealed at rest (AES-GCM, key derived from the server token secret) so the same successor can be returned without storing plaintext. Replaying an older token after its successor has actually been rotated is still treated as theft and revokes the session; login/logout, device pairing and all existing sessions keep working. New migration: `0008_refresh_token_replay.sql`. Devices already revoked by the old behavior must be paired once more after this update.
+
 ## 1.18.1
 
 **Fixed the Discover catalog chips duplicating over and over.** The catalog strip grouped entries with a condition that treated the empty base group as missing on every item, so Popular/Trending/etc. were emitted once per base catalog (five to six repeated copies). Groups are now collected uniquely and rendered as clean labeled rows: base catalogs, Categories and Services, with mobile rows wrapping under the label. Filters/logic are unchanged; a regression test asserts each catalog chip is emitted only once.

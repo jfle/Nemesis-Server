@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createTestContext, jsonRequest, seedAccount } from './helpers.js';
 
 
-test('refresh tokens rotate and reuse revokes the session', async () => {
+test('a retried refresh gets the same unused successor, and reuse after rotation revokes the session', async () => {
   const ctx = await createTestContext();
   try {
     const app = ctx.app;
@@ -20,6 +20,27 @@ test('refresh tokens rotate and reuse revokes the session', async () => {
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.notEqual(first.body.refreshToken, login.body.refreshToken);
 
+    // A lost response / transport retry replays the previous token while its
+    // successor is unused: return that same successor and keep the session.
+    const retried = await jsonRequest(app, '/api/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: login.body.refreshToken },
+    });
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(retried.body.refreshToken, first.body.refreshToken);
+    const stillPaired = await jsonRequest(app, '/api/auth/me', {
+      headers: { authorization: `Bearer ${retried.body.accessToken}` },
+    });
+    assert.equal(stillPaired.status, 200);
+
+    const second = await jsonRequest(app, '/api/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: first.body.refreshToken },
+    });
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.notEqual(second.body.refreshToken, first.body.refreshToken);
+
+    // Now the successor HAS been used, so replaying the old token is theft.
     const reused = await jsonRequest(app, '/api/auth/refresh', {
       method: 'POST',
       body: { refreshToken: login.body.refreshToken },
@@ -30,15 +51,55 @@ test('refresh tokens rotate and reuse revokes the session', async () => {
     // Reuse detection revokes the whole session, including the fresh token.
     const afterRevoke = await jsonRequest(app, '/api/auth/refresh', {
       method: 'POST',
-      body: { refreshToken: first.body.refreshToken },
+      body: { refreshToken: second.body.refreshToken },
     });
     assert.equal(afterRevoke.status, 401);
 
     const me = await jsonRequest(app, '/api/auth/me', {
-      headers: { authorization: `Bearer ${first.body.accessToken}` },
+      headers: { authorization: `Bearer ${second.body.accessToken}` },
     });
     assert.equal(me.status, 401);
     assert.equal(me.body.error.details.code, 'session_revoked');
+
+    const stored = await ctx.db.queryOne<{ token_sealed: string }>(
+      'SELECT token_sealed FROM refresh_tokens WHERE session_id = ? ORDER BY issued_at DESC LIMIT 1',
+      [second.body.sessionId],
+    );
+    assert.match(stored?.token_sealed ?? '', /^enc:v1:/);
+    assert.ok(!stored!.token_sealed.includes(second.body.refreshToken));
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('concurrent refresh requests with the same token all receive the same successor', async () => {
+  const ctx = await createTestContext();
+  try {
+    const app = ctx.app;
+    const login = await jsonRequest(app, '/api/dev/login', {
+      method: 'POST',
+      body: { sub: 'concurrent-refresh-user' },
+    });
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        jsonRequest(app, '/api/auth/refresh', {
+          method: 'POST',
+          body: { refreshToken: login.body.refreshToken },
+        }),
+      ),
+    );
+    for (const result of results) {
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.equal(result.body.refreshToken, results[0]!.body.refreshToken);
+    }
+    const rotated = await jsonRequest(app, '/api/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: results[0]!.body.refreshToken },
+    });
+    assert.equal(rotated.status, 200, JSON.stringify(rotated.body));
+    assert.notEqual(rotated.body.refreshToken, results[0]!.body.refreshToken);
   } finally {
     await ctx.close();
   }

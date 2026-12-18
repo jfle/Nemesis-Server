@@ -1,8 +1,10 @@
 import type { ServerConfig } from '../config.js';
 import type { Database } from '../db/types.js';
 import { badRequest, conflict, forbidden, gone, notFound, unauthorized } from '../util/errors.js';
+import { bytesToBase64Url } from '../util/base64.js';
 import { generateUserCode, normalizeUserCode, randomId, randomToken, sha256Hex } from '../util/ids.js';
 import { decodeJwt, signHs256, verifyHs256 } from '../util/jwt.js';
+import { SecretBox } from '../util/secretbox.js';
 import { addDays, addSeconds, isPast, nowIso } from '../util/time.js';
 import type { AuthContext, Profile, ProfileRole, SessionInfo } from '../types.js';
 
@@ -54,6 +56,7 @@ interface RefreshTokenRow {
   used_at: string | null;
   revoked_at: string | null;
   replaced_by: string | null;
+  token_sealed: string | null;
 }
 
 interface DeviceCodeRow {
@@ -133,6 +136,30 @@ export class AuthService {
 
   private nowString(): string {
     return nowIso(this.now());
+  }
+
+  private refreshBoxPromise: Promise<SecretBox> | null = null;
+
+  /** Seals refresh tokens at rest with a key derived from the server's token secret. */
+  private refreshBox(): Promise<SecretBox> {
+    if (!this.refreshBoxPromise) {
+      this.refreshBoxPromise = (async () => {
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(`atlasmedia-refresh-token:${this.config.tokenSecret}`),
+        );
+        return SecretBox.create(bytesToBase64Url(new Uint8Array(digest)));
+      })();
+    }
+    return this.refreshBoxPromise;
+  }
+
+  private async sealRefreshToken(token: string, tokenId: string): Promise<string> {
+    return (await this.refreshBox()).seal(token, `refresh-token:${tokenId}`);
+  }
+
+  private async openRefreshToken(sealed: string, tokenId: string): Promise<string> {
+    return (await this.refreshBox()).open(sealed, `refresh-token:${tokenId}`);
   }
 
   // ------------------------------------------------------------------ login
@@ -517,12 +544,14 @@ export class AuthService {
     const accessToken = await this.createAccessToken(session, profile.id);
     const refreshToken = `rt_${randomToken(32)}`;
     const refreshHash = await sha256Hex(refreshToken);
+    const refreshId = randomId('rft');
     const ttlDays = session.refresh_ttl_days || this.config.refreshTokenTtlDays;
     const refreshExpiresAt = addSeconds(nowIso(now), ttlDays * 24 * 60 * 60);
+    const sealed = await this.sealRefreshToken(refreshToken, refreshId);
     await this.db.execute(
-      `INSERT INTO refresh_tokens (id, session_id, token_hash, issued_at, expires_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      [randomId('rft'), session.id, refreshHash, nowIso(now), refreshExpiresAt],
+      `INSERT INTO refresh_tokens (id, session_id, token_hash, issued_at, expires_at, token_sealed)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [refreshId, session.id, refreshHash, nowIso(now), refreshExpiresAt, sealed],
     );
 
     return {
@@ -538,67 +567,122 @@ export class AuthService {
   }
 
   /**
-   * Rotates a refresh token. Reuse of an already-used token is treated as
-   * theft: the whole session family is revoked.
+   * Rotates a refresh token. A retried request that still presents the
+   * previous token while its successor is unused gets that same successor
+   * back (idempotent rotation), so a dropped response or network retry does
+   * not destroy the device session. Presenting an older token after its
+   * successor has already been used is treated as theft: the whole session
+   * family is revoked.
    */
   async refresh(refreshToken: string): Promise<AuthTokens> {
     const token = refreshToken.trim();
     if (!token) throw badRequest('refreshToken is required');
     const hash = await sha256Hex(token);
 
-    const row = await this.db.queryOne<RefreshTokenRow>('SELECT * FROM refresh_tokens WHERE token_hash = ?', [hash]);
-    if (!row) throw unauthorized('Invalid refresh token', { code: 'invalid_grant' });
+    // A concurrent duplicate may advance the row between our read and
+    // conditional update; re-read and handle it as an idempotent replay.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const row = await this.db.queryOne<RefreshTokenRow>('SELECT * FROM refresh_tokens WHERE token_hash = ?', [hash]);
+      if (!row) throw unauthorized('Invalid refresh token', { code: 'invalid_grant' });
+      if (row.revoked_at) throw unauthorized('Refresh token revoked', { code: 'invalid_grant' });
+      if (isPast(row.expires_at, this.nowString())) throw unauthorized('Refresh token expired', { code: 'invalid_grant' });
 
-    if (row.used_at) {
+      const session = await this.db.queryOne<SessionRow>('SELECT * FROM sessions WHERE id = ?', [row.session_id]);
+      if (!session) throw unauthorized('Session no longer exists', { code: 'invalid_grant' });
+      if (session.revoked_at) throw unauthorized('Session revoked', { code: 'invalid_grant' });
+      if (isPast(session.expires_at, this.nowString())) throw unauthorized('Session expired', { code: 'invalid_grant' });
+
+      const profile = await this.db.queryOne<ProfileRow>('SELECT * FROM profiles WHERE id = ?', [session.profile_id]);
+      if (!profile) throw unauthorized('Profile no longer exists', { code: 'invalid_grant' });
+
+      if (row.used_at) return this.replayRotatedRefreshToken(row, session, profile);
+
+      const now = this.now();
+      const ttlDays = session.refresh_ttl_days || this.config.refreshTokenTtlDays;
+      const nextRefresh = `rt_${randomToken(32)}`;
+      const nextHash = await sha256Hex(nextRefresh);
+      const nextId = randomId('rft');
+      const nextExpiresAt = addDays(nowIso(now), ttlDays);
+      const sealed = await this.sealRefreshToken(nextRefresh, nextId);
+
+      // Insert the successor before claiming the old token: a concurrent
+      // duplicate that loses the claim can immediately read and return it.
+      await this.db.execute(
+        `INSERT INTO refresh_tokens (id, session_id, token_hash, issued_at, expires_at, token_sealed)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [nextId, session.id, nextHash, nowIso(now), nextExpiresAt, sealed],
+      );
+      const changed = await this.db.execute(
+        'UPDATE refresh_tokens SET used_at = ?, replaced_by = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL',
+        [nowIso(now), nextId, row.id],
+      );
+      if (changed === 0) {
+        await this.db.execute('DELETE FROM refresh_tokens WHERE id = ? AND used_at IS NULL', [nextId]);
+        continue;
+      }
+      await this.db.execute('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', [
+        nowIso(now),
+        addDays(nowIso(now), ttlDays),
+        session.id,
+      ]);
+
+      const refreshed: SessionRow = { ...session, last_seen_at: nowIso(now) };
+      const accessToken = await this.createAccessToken(refreshed, profile.id);
+      return {
+        accessToken,
+        refreshToken: nextRefresh,
+        tokenType: 'Bearer',
+        expiresIn: this.config.accessTokenTtlSeconds,
+        refreshExpiresIn: ttlDays * 24 * 60 * 60,
+        sessionId: session.id,
+        profile: toProfile(profile),
+        session: toSessionInfo(refreshed, true),
+      };
+    }
+    throw unauthorized('Refresh token is busy; retry the request', { code: 'invalid_grant' });
+  }
+
+  /**
+   * A used refresh token may only be presented again while its direct
+   * successor has never been used (for example the response was lost in
+   * transit or OkHttp retried the POST). Return that same successor; once the
+   * successor has itself been rotated, the old token is a genuine replay and
+   * revokes the session family.
+   */
+  private async replayRotatedRefreshToken(row: RefreshTokenRow, session: SessionRow, profile: ProfileRow): Promise<AuthTokens> {
+    const now = this.now();
+    const replacement = row.replaced_by
+      ? await this.db.queryOne<RefreshTokenRow>('SELECT * FROM refresh_tokens WHERE id = ?', [row.replaced_by])
+      : null;
+    if (
+      !replacement
+      || replacement.session_id !== row.session_id
+      || replacement.used_at !== null
+      || replacement.revoked_at !== null
+      || isPast(replacement.expires_at, nowIso(now))
+      || !replacement.token_sealed
+    ) {
       await this.revokeSession(row.session_id, 'refresh_token_reuse');
       throw unauthorized('Refresh token was already used', { code: 'invalid_grant' });
     }
-    if (row.revoked_at) throw unauthorized('Refresh token revoked', { code: 'invalid_grant' });
-    if (isPast(row.expires_at, this.nowString())) throw unauthorized('Refresh token expired', { code: 'invalid_grant' });
-
-    const session = await this.db.queryOne<SessionRow>('SELECT * FROM sessions WHERE id = ?', [row.session_id]);
-    if (!session) throw unauthorized('Session no longer exists', { code: 'invalid_grant' });
-    if (session.revoked_at) throw unauthorized('Session revoked', { code: 'invalid_grant' });
-    if (isPast(session.expires_at, this.nowString())) throw unauthorized('Session expired', { code: 'invalid_grant' });
-
-    const profile = await this.db.queryOne<ProfileRow>('SELECT * FROM profiles WHERE id = ?', [session.profile_id]);
-    if (!profile) throw unauthorized('Profile no longer exists', { code: 'invalid_grant' });
-
-    const now = this.now();
-    const ttlDays = session.refresh_ttl_days || this.config.refreshTokenTtlDays;
-    const nextRefresh = `rt_${randomToken(32)}`;
-    const nextHash = await sha256Hex(nextRefresh);
-    const nextId = randomId('rft');
-    const nextExpiresAt = addDays(nowIso(now), ttlDays);
-
-    // Conditional update: if another request already rotated this token, the
-    // update affects zero rows and we fail closed.
-    const changed = await this.db.execute('UPDATE refresh_tokens SET used_at = ?, replaced_by = ? WHERE id = ? AND used_at IS NULL', [
-      nowIso(now),
-      nextId,
-      row.id,
-    ]);
-    if (changed === 0) {
-      await this.revokeSession(session.id, 'refresh_token_reuse');
+    let refreshToken: string;
+    try {
+      refreshToken = await this.openRefreshToken(replacement.token_sealed, replacement.id);
+    } catch {
+      await this.revokeSession(row.session_id, 'refresh_token_reuse');
       throw unauthorized('Refresh token was already used', { code: 'invalid_grant' });
     }
-
-    await this.db.execute(
-      `INSERT INTO refresh_tokens (id, session_id, token_hash, issued_at, expires_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      [nextId, session.id, nextHash, nowIso(now), nextExpiresAt],
-    );
+    const ttlDays = session.refresh_ttl_days || this.config.refreshTokenTtlDays;
     await this.db.execute('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', [
       nowIso(now),
       addDays(nowIso(now), ttlDays),
       session.id,
     ]);
-
     const refreshed: SessionRow = { ...session, last_seen_at: nowIso(now) };
     const accessToken = await this.createAccessToken(refreshed, profile.id);
     return {
       accessToken,
-      refreshToken: nextRefresh,
+      refreshToken,
       tokenType: 'Bearer',
       expiresIn: this.config.accessTokenTtlSeconds,
       refreshExpiresIn: ttlDays * 24 * 60 * 60,
