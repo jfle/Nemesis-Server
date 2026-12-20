@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.2
+
+Use full embedded text tracks in any language and keep online translation sources beyond the first four results.
+
+## 1.20.1
+
+Try available Greek subtitles before translating embedded or online subtitles.
+
 ## 1.20.0
 
 **OpenCode Go translation provider.** `translation_providers` can now list the built-in `opencode-go` provider, which calls the Go-only gateway `https://opencode.ai/inference/go/openai/v1` with an OpenCode Go API key (default model `deepseek-v4.1-flash`, optional `model`). Requests identify the server with its own User-Agent, send a stable `x-opencode-session` per profile, use JSON output and disable DeepSeek thinking for translation so requests stay quick and consume only the Go allowance. Failed provider responses now log their status and error message for easier diagnosis.

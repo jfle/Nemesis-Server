@@ -11,7 +11,7 @@ import { lookup } from 'node:dns/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import ipaddr from 'ipaddr.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { captions, markers, sync, parse, sources, embeddedCues, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
+import { captions, markers, sync, parse, sources, embeddedCues, preferredSubtitleIndex, TEXT_CODECS, LANGUAGE_NAMES, type Plan, type Source } from './tracks.js';
 import { translator as sharedTranslator } from '../ai/shared.js';
 import { logError, logEvent } from '../logs/index.js';
 const translatorOf=()=>sharedTranslator();
@@ -81,14 +81,11 @@ function probe(e:Entry){
   return e.probe??=(async()=>{
     const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
       '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg','-analyzeduration','3000000','-probesize','4000000',
-      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language,title','-of','json',e.local],{timeout:30000});
+      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
     const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
     if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
     e.duration=duration;e.tracks=result.streams;
-    const tracks=e.tracks!.filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name));
-    // Greek first, then the languages a translation reads best from, then any other text track (6.11.1)
-    e.nativeIndex=(['ell','gre','el','eng','en','deu','ger','fra','fre'].map(l=>tracks.find(t=>t.tags?.language===l)).find(Boolean)
-      ??tracks.find(t=>!/forced|signs|songs/i.test(t.tags?.title||'')))?.index;
+    e.nativeIndex=preferredSubtitleIndex(e.tracks!);
   })();
 }
 const seconds=6;

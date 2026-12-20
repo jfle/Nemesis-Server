@@ -39,7 +39,8 @@ async function fileHash(url:string,download:Download){
   return 'videoHash='+BigInt.asUintN(64,hash).toString(16).padStart(16,'0')+'&videoSize='+size;
 }
 function language(code:string){
-  return ({gre:'ell',el:'ell',en:'eng',ger:'deu',de:'deu',fre:'fra',fr:'fra'} as Record<string,string>)[code]||code;
+  const base=String(code||'und').trim().toLowerCase().split(/[-_]/)[0]||'und';
+  return ({gre:'ell',el:'ell',greek:'ell',en:'eng',ger:'deu',de:'deu',fre:'fra',fr:'fra'} as Record<string,string>)[base]||base;
 }
 export function parse(text:string){
   const blocks=text.replace(/\r/g,'').split(/\n\s*\n/);
@@ -130,13 +131,24 @@ export async function sources(e:Media,download:Download):Promise<Source[]>{
   }).sort((a,b)=>Number(b.exact)-Number(a.exact)||b.score-a.score);
 }
 export const TEXT_CODECS=['subrip','ass','webvtt','mov_text'];
+/** Prefer full Greek dialogue, then known source languages, then unlabelled text. */
+export function preferredSubtitleIndex(tracks:any[]):number|undefined{
+  const rank=(track:any)=>{
+    const lang=language(track.tags?.language);
+    const i=['ell','eng','deu','fra'].indexOf(lang);
+    return i>=0?i:lang==='und'?5:4;
+  };
+  return tracks.filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name)&&
+    !t.disposition?.forced&&!/\b(forced|signs?|songs?|commentary)\b/i.test(t.tags?.title||''))
+    .sort((a,b)=>rank(a)-rank(b))[0]?.index;
+}
 export const LANGUAGE_NAMES:Record<string,string>={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian',por:'Portuguese',nld:'Dutch',rus:'Russian',tur:'Turkish'};
 /**
- * The subtitle for a stream, in the same order as AtlasMedia Player 6.11.1:
+ * Automatic stream subtitle order:
  * 1. Greek built into the video;
- * 2. Greek from OpenSubtitles made for this exact file (hash or release name);
- * 3. the video's own subtitles in another language, translated into Greek (their timing is the video's own);
- * 4. other Greek from OpenSubtitles (checked against the dialogue);
+ * 2. Greek made for this exact file;
+ * 3. other available Greek subtitles;
+ * 4. translation of the video's own subtitles;
  * 5. the best OpenSubtitles subtitle in another language, translated into Greek (English first);
  * 6. untranslated English as the last resort.
  * [canTranslate]: a server translation provider is configured. The translation itself runs in streams.ts.
@@ -149,18 +161,17 @@ export async function captions(e:Media,download:Download,canTranslate=false,targ
   const nativeLang=native?language(native.tags?.language||'und'):undefined;
   const fetchCues=async(s:Source)=>{try{const cues=parse((await download(s.url)).bytes.toString('utf8'));return cues.length>=5?cues:null}catch{return null}};
   if(native&&nativeLang===target)return {lang:target,embedded:true,exact:true,cues:[],step:'embedded'};
-  for(const s of pool.filter(x=>x.lang===target&&x.exact).slice(0,3)){
-    const cues=await fetchCues(s);if(cues)return {lang:target,cues,shift:0,exact:true,label:s.label,step:'exact'};
+  // sources() orders exact matches first. Skip broken files before considering translation.
+  for(const s of pool.filter(x=>x.lang===target)){
+    const cues=await fetchCues(s);
+    if(cues)return {lang:target,cues,shift:0,exact:s.exact,label:s.label,step:s.exact?'exact':'online'};
   }
-  if(native&&canTranslate&&nativeLang!=='und')return {lang:target,embedded:true,exact:true,translated:true,from:nativeLang,cues:[],step:'translate-embedded'};
-  for(const s of pool.filter(x=>x.lang===target&&!x.exact).slice(0,3)){
-    const cues=await fetchCues(s);if(cues)return {lang:target,cues,shift:0,exact:false,label:s.label,step:'online'};
-  }
+  if(native&&canTranslate)return {lang:target,embedded:true,exact:true,translated:true,from:nativeLang,cues:[],step:'translate-embedded'};
   if(canTranslate){
     const order=['eng','deu','fra','spa','ita'];
     const rank=(l:string)=>{const i=order.indexOf(l);return i<0?order.length:i};
     const candidates=pool.filter(x=>x.lang!==target&&x.lang&&x.lang!=='und')
-      .sort((a,b)=>Number(b.exact)-Number(a.exact)||rank(a.lang)-rank(b.lang)||b.score-a.score).slice(0,4);
+      .sort((a,b)=>Number(b.exact)-Number(a.exact)||rank(a.lang)-rank(b.lang)||b.score-a.score);
     for(const s of candidates){
       const cues=await fetchCues(s);
       if(cues)return {lang:target,cues:[],source:cues,exact:s.exact,translated:true,from:s.lang,label:s.label,step:'translate-online'};
