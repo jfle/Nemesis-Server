@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.0
+
+Discover in the browser player matches the AtlasMedia Player: Best match order from recently finished titles, Similar to notes, mood, time or episode length, seasons, completion and hide-watched filters, with missing-data notices.
+
 ## 1.20.2
 
 Use full embedded text tracks in any language and keep online translation sources beyond the first four results.

@@ -145,6 +145,15 @@ test('web player is rebranded as AtlasMedia with its own logo and glass overlays
   // Discover catalog grouping must dedupe the base (empty) group.
   assert.ok(html.includes("var groups=[];\n      defs.forEach(function(d){var g=d.group||'';if(groups.indexOf(g)<0)groups.push(g)});"));
   assert.ok(html.includes("class:'catalog-group'"));
+  // Discover carries the Android player's local filters and best-match ranking.
+  assert.ok(html.includes('function discoverPasses(item,key,value)'));
+  assert.ok(html.includes('async function viewDiscover(root){'));
+  assert.ok(html.includes("DISCOVER.seasons='';DISCOVER.completion='';DISCOVER.time='';"));
+  assert.ok(html.includes("[['match','Best match'],['popular','Popular'],['rating','Highest rated'],['newest','Newest'],['oldest','Oldest']]"));
+  assert.ok(html.includes("title:'Mood'") && html.includes("'Episode length'"));
+  assert.ok(html.includes("'Hide watched'") && html.includes("'More filters'"));
+  assert.ok(html.includes('Titles left out for missing data: '));
+  assert.ok(html.includes('Finish a movie or episode to get best matches. Showing catalog order.'));
 });
 
 test('Cast protobuf and framing round-trip', () => {

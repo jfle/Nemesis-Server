@@ -122,6 +122,7 @@ input::placeholder,textarea::placeholder{color:rgba(200,188,224,.55)}
 .tile .poster .badge{position:absolute;top:8px;right:8px;background:rgba(10,6,20,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:3px 8px;font-size:11px;color:#d8f8e8}
 .tile .name{margin-top:9px;font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
 .tile .sub{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .why{font-size:11px;color:#b9a6e8;margin-top:3px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .wide .poster{aspect-ratio:16/9;border-radius:20px}
 .row .tile.wide{width:264px}
 .status{color:var(--muted);padding:18px 0}
@@ -339,7 +340,8 @@ const APP_JS = String.raw`
         opts.badge?el('span',{class:'badge',text:opts.badge}):null,
         opts.progress?el('div',{class:'prog'},el('i',{style:'width:'+Math.round(opts.progress*100)+'%'})):null),
       el('div',{class:'name',text:entry.title||''}),
-      el('div',{class:'sub',text:opts.sub!==undefined?opts.sub:[entry.year,entry.mediaType==='series'?'Series':'Movie',entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):''].filter(Boolean).join(' · ')}));
+      el('div',{class:'sub',text:opts.sub!==undefined?opts.sub:[entry.year,entry.mediaType==='series'?'Series':'Movie',entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):''].filter(Boolean).join(' · ')}),
+      opts.why?el('div',{class:'why',text:opts.why}):null);
   }
   async function openSeriesPicker(item){
     var body=el('div',{class:'status',text:'Loading episodes…'});
@@ -495,7 +497,39 @@ const APP_JS = String.raw`
       status.textContent=visible.length?visible.length+' recent title'+(visible.length===1?'':'s')+' · tap one to play or resume and cast':'No matching titles found.';
     }catch(e){status.textContent=e.message}
   }
-  var DISCOVER={type:'movie',catalog:'popular',genre:'',years:'',minRating:'',sort:'popular',instant:null,cap:'10',keyword:'',region:localStorage.getItem('nemesis.region')||'GR'};
+  var DISCOVER={type:'movie',catalog:'popular',genre:'',years:'',minRating:'',sort:'match',mood:'',time:'',seasons:'',completion:'',more:false,hideWatched:true,instant:null,cap:'10',keyword:'',region:localStorage.getItem('nemesis.region')||'GR'};
+  var DISCOVER_MOODS=[['','Any'],['light','Light'],['exciting','Exciting'],['thoughtful','Thoughtful'],['dark','Dark'],['romantic','Romantic']];
+  var MOOD_GENRES={light:['comedy','family','animation'],exciting:['action','adventure','thriller'],thoughtful:['drama','history','documentary','biography'],dark:['crime','horror','mystery','thriller'],romantic:['romance']};
+  var DISCOVER_TIMES={movie:[['','Any'],['short','Up to 100 min'],['medium','101–130 min'],['long','Over 130 min']],series:[['','Any'],['short','Up to 30 min'],['medium','31–45 min'],['long','Over 45 min']]};
+  var TIME_LIMITS={movie:[100,130],series:[30,45]};
+  var DISCOVER_SEASONS=[['','Any'],['1','1 season'],['few','2–3 seasons'],['many','4+ seasons']];
+  var DISCOVER_COMPLETION=[['','Any'],['ended','Ended'],['ongoing','Ongoing']];
+  var LOCAL_FILTERS=['mood','time','seasons','completion'];
+  // Whether a title passes a filter applied in this browser: true, false, or null when its data is missing.
+  function discoverPasses(item,key,value){
+    if(!value)return true;
+    if(key==='mood'){
+      var genres=(item.genres||[]).join('&').toLowerCase().split('&').map(function(g){return g.trim()}).filter(Boolean);
+      return genres.length?genres.some(function(g){return (MOOD_GENRES[value]||[]).indexOf(g)>=0}):null;
+    }
+    if(key==='time'){
+      var limits=TIME_LIMITS[item.mediaType]||TIME_LIMITS.movie;
+      if(!item.runtime)return null;
+      return value==='short'?item.runtime<=limits[0]:value==='long'?item.runtime>limits[1]:item.runtime>limits[0]&&item.runtime<=limits[1];
+    }
+    if(key==='seasons'){
+      if(!item.seasons)return null;
+      return value==='1'?item.seasons===1:value==='few'?item.seasons>=2&&item.seasons<=3:item.seasons>=4;
+    }
+    return item.completion?item.completion===value:null;
+  }
+  // Best match first within each loaded page, so titles on screen never jump when the next page arrives.
+  function discoverBestMatch(list){
+    return list.slice().sort(function(a,b){return (a.batch||0)-(b.batch||0)||(b.score||0)-(a.score||0)});
+  }
+  function discoverNeedsDetail(){
+    return Boolean(DISCOVER.time||(DISCOVER.type==='series'&&(DISCOVER.seasons||DISCOVER.completion)));
+  }
   var DISCOVER_SERVICES={movie:null,series:null};
   function discoverYears(){
     var out=[['','Any']],y=new Date().getFullYear();
@@ -524,6 +558,7 @@ const APP_JS = String.raw`
     });
     return list;
   }
+  // The server order behind "Best match"; the browser ranks the page by score itself.
   function discoverDefaultSort(catalog){
     if(!catalog)return 'popular';
     return catalog.id==='recent'?'newest':catalog.id==='top_rated'?'rating':'popular';
@@ -534,7 +569,7 @@ const APP_JS = String.raw`
     if(!c){c=list[0];DISCOVER.catalog=c.id}
     if(!c.genres)DISCOVER.genre='';
     if(!c.years)DISCOVER.years='';
-    if(c.sort&&!DISCOVER.sort)DISCOVER.sort=discoverDefaultSort(c);
+    if(c.sort&&!DISCOVER.sort)DISCOVER.sort='match';
     return c;
   }
   function discoverInstantOn(catalog){
@@ -545,7 +580,13 @@ const APP_JS = String.raw`
     if(catalog.genres)defs.push({key:'genre',title:'Genre',options:[['','All']].concat(DISCOVER_GENRES[DISCOVER.type]||[])});
     if(catalog.years)defs.push({key:'years',title:'Year',options:discoverYears()});
     defs.push({key:'minRating',title:'Rating',options:[['','Any'],['6','6+'],['7','7+'],['8','8+']]});
-    if(catalog.sort)defs.push({key:'sort',title:'Sort',options:[['popular','Popular'],['rating','Highest rated'],['newest','Newest'],['oldest','Oldest']]});
+    defs.push({key:'mood',title:'Mood',options:DISCOVER_MOODS});
+    defs.push({key:'time',title:DISCOVER.type==='series'?'Episode length':'Time',options:DISCOVER_TIMES[DISCOVER.type]||DISCOVER_TIMES.movie});
+    if(DISCOVER.type==='series'){
+      defs.push({key:'seasons',title:'Seasons',options:DISCOVER_SEASONS,advanced:true});
+      defs.push({key:'completion',title:'Completion',options:DISCOVER_COMPLETION,advanced:true});
+    }
+    if(catalog.sort)defs.push({key:'sort',title:'Sort',options:[['match','Best match'],['popular','Popular'],['rating','Highest rated'],['newest','Newest'],['oldest','Oldest']]});
     if(catalog.episodes)defs.push({key:'cap',title:'Episodes',options:[['10','Up to 10 episodes'],['6','Up to 6 episodes'],['8','Up to 8 episodes'],['12','Up to 12 episodes'],['15','Up to 15 episodes']],fixed:true});
     return defs;
   }
@@ -555,7 +596,7 @@ const APP_JS = String.raw`
   }
   function discoverActiveFilters(catalog){
     var defs=discoverFilterDefs(catalog).filter(function(def){return !def.fixed&&def.key!=='sort'&&DISCOVER[def.key]!==''});
-    if(catalog.sort&&DISCOVER.sort!==discoverDefaultSort(catalog))defs.push({key:'sort'});
+    if(catalog.sort&&DISCOVER.sort!=='match')defs.push({key:'sort'});
     return defs;
   }
   async function ensureDiscoverServices(type){
@@ -565,7 +606,7 @@ const APP_JS = String.raw`
       DISCOVER_SERVICES[type]=Array.isArray(r.services)?r.services:[];
     }catch(e){DISCOVER_SERVICES[type]=[]}
   }
-  function viewDiscover(root){
+  async function viewDiscover(root){
     var p=el('div',{class:'page'});
     p.append(el('div',{id:'pairing-banner'}));
     var typeRow=el('div',{class:'chips'});
@@ -579,35 +620,44 @@ const APP_JS = String.raw`
     var moreWrap=el('div',{style:'margin:26px 0;text-align:center'},more);
     more.hidden=true;
     var bar=el('section',{class:'discover-bar','aria-label':'Discover filters'},typeRow,catalogRow,filterRow,extraRow);
-    p.append(pageIntro('AtlasMedia · Discover','Discover','Browse movies and series with the same catalogs and filters as AtlasMedia Player: catalog, genre, year, rating, sort and instant links.',null),bar,grid,status,moreWrap,footnote());
+    p.append(pageIntro('AtlasMedia · Discover','Discover','Browse movies and series with the same catalogs and filters as AtlasMedia Player: catalog, genre, year, rating, mood, time, seasons, completion, best match, hide watched, sort and instant links.',null),bar,grid,status,moreWrap,footnote());
     root.replaceChildren(p);
     watchPairing();
     var results=[],page=1,pages=1,seq=0,loading=false,instantCache={};
+    var history='ok',detailLoaded=false,autoLoads=0;
 
     function openFilter(def){
       var sheet=el('div',{class:'filter-options'},def.options.map(function(opt){
         var chosen=opt[0]===DISCOVER[def.key];
         return el('button',{class:'opt',type:'button','aria-pressed':String(chosen),onclick:function(){
-          DISCOVER[def.key]=opt[0];closeModal();drawFilters();loadPage(true);
+          var previous=DISCOVER[def.key];
+          if(previous===opt[0]){closeModal();return}
+          DISCOVER[def.key]=opt[0];closeModal();autoLoads=0;drawFilters();
+          var c=discoverCurrent();
+          var sameOrder=def.key==='sort'&&[previous,opt[0]].every(function(v){return v==='match'||v===''||v===discoverDefaultSort(c)});
+          // Filters applied in the browser reuse what is loaded; episode lengths can only be answered with detail.
+          var local=sameOrder||def.key==='mood'||(LOCAL_FILTERS.indexOf(def.key)>=0&&!(opt[0]&&!detailLoaded));
+          if(local)drawResults();else loadPage(true);
         }},el('span',{class:'opt-check',text:chosen?'✓':''}),el('span',{text:opt[1]}));
       }));
       openModal(el('div',null,modalHeader(def.title,'Choose '+def.title),el('div',{class:'modal-body'},sheet)),{dismissible:true});
     }
     function selectCatalog(id){
-      DISCOVER.catalog=id;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;
-      var c=discoverCatalogs(DISCOVER.type).filter(function(entry){return entry.id===id})[0];
-      DISCOVER.sort=discoverDefaultSort(c);
+      var c=discoverCurrent();
+      DISCOVER.catalog=id;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;autoLoads=0;
+      DISCOVER.sort='match';
       if(c&&c.episodes&&!DISCOVER.cap)DISCOVER.cap='10';
       drawFilters();loadPage(true);
     }
     async function selectType(type){
       if(DISCOVER.type===type)return;
-      DISCOVER.type=type;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;
+      DISCOVER.type=type;DISCOVER.genre='';DISCOVER.years='';DISCOVER.instant=null;autoLoads=0;
+      DISCOVER.seasons='';DISCOVER.completion='';DISCOVER.time='';
       await ensureDiscoverServices(type);
       var list=discoverCatalogs(type);
       var keep=list.filter(function(entry){return entry.id===DISCOVER.catalog})[0];
       DISCOVER.catalog=keep?keep.id:'popular';
-      DISCOVER.sort=discoverDefaultSort(keep);
+      DISCOVER.sort='match';
       drawFilters();loadPage(true);
     }
     function drawFilters(){
@@ -626,16 +676,21 @@ const APP_JS = String.raw`
         });
         return el('div',{class:'catalog-group'},nodes);
       }));
-      var pills=discoverFilterDefs(c).map(function(def){
+      var pills=discoverFilterDefs(c).filter(function(def){return !def.advanced||DISCOVER.more}).map(function(def){
         var value=DISCOVER[def.key]||'';
-        var on=!def.fixed&&(def.key==='sort'?value!==discoverDefaultSort(c):value!=='');
+        var on=!def.fixed&&(def.key==='sort'?value!=='match':value!=='');
         return el('button',{class:'filter-pill'+(on?' on':''),type:'button',onclick:function(){openFilter(def)}},
           el('span',{class:'pill-k',text:def.title}),el('b',{text:discoverOptionLabel(def.options,value)}),el('span',{class:'pill-caret',html:'▾'}));
       });
+      if(DISCOVER.type==='series')pills.push(el('button',{class:'chip more-pill',type:'button','aria-expanded':String(DISCOVER.more),onclick:function(){DISCOVER.more=!DISCOVER.more;drawFilters()}},DISCOVER.more?'Fewer filters':'More filters'));
+      pills.push(el('button',{class:'chip watched-pill'+(DISCOVER.hideWatched?' on':''),type:'button','aria-pressed':String(DISCOVER.hideWatched),onclick:function(){
+        DISCOVER.hideWatched=!DISCOVER.hideWatched;autoLoads=0;drawFilters();
+        if(results.length)drawResults();else loadPage(true);
+      }},'Hide watched'));
       var instant=discoverInstantOn(c);
-      pills.push(el('button',{class:'chip instant-pill'+(instant?' on':''),type:'button','aria-pressed':String(instant),onclick:function(){DISCOVER.instant=!instant;drawFilters();loadPage(true);}},'⚡ Instant only'));
+      pills.push(el('button',{class:'chip instant-pill'+(instant?' on':''),type:'button','aria-pressed':String(instant),onclick:function(){DISCOVER.instant=!instant;autoLoads=0;drawFilters();loadPage(true);}},'⚡ Instant only'));
       if(discoverActiveFilters(c).length)pills.push(el('button',{class:'chip clear-pill',type:'button',onclick:function(){
-        DISCOVER.genre='';DISCOVER.years='';DISCOVER.minRating='';DISCOVER.sort=discoverDefaultSort(c);drawFilters();loadPage(true);
+        DISCOVER.genre='';DISCOVER.years='';DISCOVER.minRating='';DISCOVER.sort='match';DISCOVER.mood='';DISCOVER.time='';DISCOVER.seasons='';DISCOVER.completion='';autoLoads=0;drawFilters();loadPage(true);
       }},'Clear filters'));
       filterRow.replaceChildren.apply(filterRow,pills);
       if(c.keyword){
@@ -645,26 +700,60 @@ const APP_JS = String.raw`
         extraRow.hidden=false;
       }else{extraRow.replaceChildren();extraRow.hidden=true}
     }
-    async function loadPage(reset){
-      if(reset){seq++;results=[];page=1;pages=1;grid.replaceChildren();more.hidden=true;loading=false}
+    function discoverShown(){
+      var instant=discoverInstantOn(discoverCurrent());
+      var list=results.filter(function(entry){return !instant||instantCache[entry.mediaType+':'+entry.tmdbId]===true});
+      if(DISCOVER.sort==='match')list=discoverBestMatch(list);
+      if(DISCOVER.hideWatched)list=list.filter(function(entry){return !entry.watched});
+      list=list.filter(function(entry){return LOCAL_FILTERS.every(function(key){return discoverPasses(entry,key,DISCOVER[key])===true})});
+      return list;
+    }
+    function drawResults(){
+      var instant=discoverInstantOn(discoverCurrent());
+      var shown=discoverShown();
+      grid.replaceChildren.apply(grid,shown.map(function(entry){
+        var why=DISCOVER.sort==='match'&&entry.similarTo?'Similar to '+entry.similarTo+(entry.sharedGenres&&entry.sharedGenres.length?' · '+entry.sharedGenres.join(', '):''):'';
+        return tile(entry,{why:why,onclick:function(){if(entry.mediaType==='series')openSeriesPicker(entry);else play(entry)}});
+      }));
+      more.hidden=page>=pages;
+      var unknown=results.filter(function(entry){return LOCAL_FILTERS.some(function(key){return discoverPasses(entry,key,DISCOVER[key])===null})}).length;
+      var msg;
+      if(!shown.length)msg=loading?'Loading Discover…':(instant&&results.length?'No instant titles on this page. Try Load more or turn off Instant only.':results.length?'No titles match these filters.':'No titles found.');
+      else msg=shown.length+' title'+(shown.length===1?'':'s')+' shown'+(results.length>shown.length?' of '+results.length+' loaded':'')+(pages>1?' · page '+page+' of '+pages:'');
+      if(unknown)msg+=' · Titles left out for missing data: '+unknown;
+      if(DISCOVER.sort==='match'&&history!=='ok')msg+=' · Finish a movie or episode to get best matches. Showing catalog order.';
+      status.textContent=msg;
+      // Narrowed grid: keep it useful by fetching a few more pages on its own.
+      var narrowed=instant||DISCOVER.hideWatched||LOCAL_FILTERS.some(function(key){return DISCOVER[key]});
+      if(narrowed&&!loading&&page<pages&&shown.length<12&&autoLoads<4){autoLoads++;loadPage(false,true)}
+    }
+    async function loadPage(reset,automatic){
+      if(reset){seq++;results=[];page=1;pages=1;grid.replaceChildren();more.hidden=true;loading=false;autoLoads=0}
+      else if(!automatic){autoLoads=0}
       if(loading)return;
-      loading=true;
       var my=seq;
       var c=discoverCurrent();
       var nextPage=reset?1:page+1;
       if(c.keyword&&!DISCOVER.keyword.trim()){status.textContent='Enter a keyword for the custom category.';loading=false;return}
+      var detail=discoverNeedsDetail();
+      if(reset)detailLoaded=detail;
+      var srvSort=DISCOVER.sort==='match'?discoverDefaultSort(c):DISCOVER.sort;
       var q=new URLSearchParams({type:DISCOVER.type,catalog:DISCOVER.catalog,page:String(nextPage),region:DISCOVER.region});
       if(DISCOVER.genre)q.set('genre',DISCOVER.genre);
       if(DISCOVER.years&&c.years)q.set('years',DISCOVER.years);
       if(DISCOVER.minRating)q.set('minRating',DISCOVER.minRating);
-      if(DISCOVER.sort)q.set('sort',DISCOVER.sort);
+      if(srvSort)q.set('sort',srvSort);
       if(c.episodes)q.set('cap',DISCOVER.cap);
       if(c.keyword)q.set('keyword',DISCOVER.keyword.trim());
+      if(detail)q.set('detail','1');
+      loading=true;
       status.textContent='Loading Discover…';
+      var items=[];
       try{
         var r=await api('/metadata/discover?'+q);
         if(!bar.isConnected||my!==seq)return;
-        var items=Array.isArray(r.results)?r.results:[];
+        history=typeof r.history==='string'?r.history:'ok';
+        items=(Array.isArray(r.results)?r.results:[]).map(function(entry){return Object.assign({},entry,{batch:nextPage})});
         var instant=discoverInstantOn(c);
         if(instant&&items.length){
           for(var i=0;i<items.length;i+=3){
@@ -678,22 +767,20 @@ const APP_JS = String.raw`
                 instantCache[key]=typeof check.instant==='boolean'?check.instant:false;
               }catch(err){instantCache[key]=false}
             }));
-            if(my!==seq)return;
+            if(!bar.isConnected||my!==seq)return;
           }
         }
+        var seen={};
+        results.forEach(function(entry){seen[entry.mediaType+':'+entry.tmdbId]=true});
+        items.forEach(function(entry){var key=entry.mediaType+':'+entry.tmdbId;if(seen[key])return;seen[key]=true;results.push(entry)});
         page=nextPage;pages=Number(r.pages)||1;
-        results=results.concat(items);
-        var visible=instant?results.filter(function(entry){return instantCache[entry.mediaType+':'+entry.tmdbId]===true}):results;
-        grid.replaceChildren.apply(grid,visible.map(function(entry){
-          return tile(entry,{onclick:function(){if(entry.mediaType==='series')openSeriesPicker(entry);else play(entry)}});
-        }));
-        more.hidden=page>=pages;
-        status.textContent=visible.length?(visible.length+' title'+(visible.length===1?'':'s')+' loaded'+(pages>1?' · page '+page+' of '+pages:'')):(instant?'No instant titles on this page. Try Load more or turn off Instant only.':'No titles match these filters.');
       }catch(e){
-        if(my===seq){status.textContent=e.message;more.hidden=true}
-      }finally{
-        if(my===seq)loading=false;
+        if(my===seq){loading=false;status.textContent=e.message;more.hidden=true}
+        return;
       }
+      if(my!==seq)return;
+      loading=false;
+      drawResults();
     }
     ensureDiscoverServices(DISCOVER.type).then(function(){drawFilters();loadPage(true)});
   }

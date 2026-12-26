@@ -72,7 +72,10 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   **Library**, **History** and **System** (which opens the Server Console)
   inside the same UI. Discover carries the Android player's catalog groups
   and filters (type, catalog/categories/services, genre, year, rating,
-  sort, episode cap, instant only, custom keyword, load more).
+  mood, time/episode length, seasons, completion, best match, hide watched,
+  sort, episode cap, instant only, custom keyword, load more), including
+  personalized "Best match" order from recently finished titles and the
+  "Similar to …" note on each card.
 - **Cast with subtitles** from the web player or the Home Assistant
   `nemesis_player.cast` service to a Google Cast device on the home network.
   The active subtitle track, timing offset and translation travel with the

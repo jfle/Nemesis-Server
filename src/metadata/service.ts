@@ -1,4 +1,4 @@
-import { themes, services, type DiscoverOptions } from './catalogs.js';
+import { themes, services, genres as catalogGenres, type DiscoverOptions } from './catalogs.js';
 import type { ServerConfig } from '../config.js';
 import type { Database } from '../db/types.js';
 import { badGateway, notFound, serviceUnavailable, tooManyRequests } from '../util/errors.js';
@@ -20,6 +20,8 @@ export interface MetadataSearchResult {
   voteAverage: number | null;
   voteCount: number | null;
   popularity: number | null;
+  /** Genre names when the source lists them (discover, trending, search, find). */
+  genres?: string[];
 }
 
 export interface MetadataDetails extends MetadataSearchResult {
@@ -100,7 +102,7 @@ export class MetadataService {
     const today = now.toISOString().slice(0,10);
     const lower = years.startsWith('y') ? Number(years.slice(1)) : Number(years) || 0;
     const upper = years==='old' ? 1979 : lower ? lower+(years.startsWith('y')?0:9) : 0;
-    const key = JSON.stringify(['discover-v3',type,sort,genre,page,opts]);
+    const key = JSON.stringify(['discover-v4',type,sort,genre,page,opts]);
     const {value,cached} = await this.cached(key, async () => {
       const params: Record<string,string> = {page:String(page)};
       if(!trending){
@@ -423,7 +425,22 @@ function toSearchResult(record: TmdbRecord, mediaType: MediaType): MetadataSearc
     voteAverage: numberValue(record.vote_average),
     voteCount: numberValue(record.vote_count),
     popularity: numberValue(record.popularity),
+    genres: genreNames(mediaType, record.genre_ids),
   };
+}
+
+const GENRE_NAMES: Record<MediaType, Map<number, string>> = {
+  movie: new Map(catalogGenres.movie.map(([id, name]) => [Number(id), name])),
+  series: new Map(catalogGenres.series.map(([id, name]) => [Number(id), name])),
+};
+
+/** TMDB discover rows carry `genre_ids`; map them to the genre names the player uses. */
+function genreNames(mediaType: MediaType, ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  const table = GENRE_NAMES[mediaType];
+  return ids
+    .map((id) => table.get(Number(id)))
+    .filter((name): name is string => Boolean(name));
 }
 
 /**

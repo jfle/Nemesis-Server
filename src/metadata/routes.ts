@@ -1,6 +1,7 @@
 import { genres, themes, services } from './catalogs.js';
 import type { App } from '../http/context.js';
-import { servicesOf } from '../http/context.js';
+import { authOf, servicesOf } from '../http/context.js';
+import { personalizeDiscover } from './personalization.js';
 import { optionalQuery } from '../http/body.js';
 import { requireAuth } from '../http/middleware.js';
 import type { MediaType } from '../types.js';
@@ -23,8 +24,13 @@ export function registerMetadataRoutes(app: App): void {
     const catalog = q('catalog') || 'popular';
     const region = q('region') || 'GR';
     const genre = q('genre'), years = catalog==='recent'?'':q('years');
-    const order = q('sort') || (catalog==='recent'?'newest':catalog==='top_rated'?'rating':'popular');
-    const sort = order==='rated'?'rating':order==='recent'?'newest':order;
+    const fallback = catalog==='recent'?'newest':catalog==='top_rated'?'rating':'popular';
+    const order = q('sort') || fallback;
+    // Best match is ranked by the browser player; the catalog's own order picks the page contents.
+    const resolved = order==='match'?fallback:order;
+    const sort = resolved==='rated'?'rating':resolved==='recent'?'newest':resolved;
+    const detail = q('detail');
+    if (detail && detail !== '1') throw badRequest('Invalid detail');
     const keyword = catalog==='custom'?q('keyword').trim().toLowerCase():'';
     if (type !== 'movie' && type !== 'series') throw badRequest('Invalid type');
     if (!/^[A-Z]{2}$/.test(region)) throw badRequest('Invalid region');
@@ -41,7 +47,13 @@ export function registerMetadataRoutes(app: App): void {
     if(![0,6,7,8].includes(rating)||![6,8,10,12,15].includes(cap)) throw badRequest('Invalid rating or episode limit');
     const page = queryInt(q('page'), 1, { min: 1 });
     if (page > 500) throw badRequest('Invalid page');
-    return c.json(await metadata.discover(type,sort,genre,page,{catalog,years,rating,cap,region,keyword}));
+    const runtime = servicesOf(c);
+    const result = await runtime.metadata.discover(type,sort,genre,page,{catalog,years,rating,cap,region,keyword});
+    const personalized = await personalizeDiscover(
+      { db: runtime.db, metadata: runtime.metadata },
+      authOf(c).profileId, type, result.results ?? [], { detail: detail === '1' },
+    );
+    return c.json({ ...result, results: personalized.results, history: personalized.history });
   });
 
   app.get('/api/metadata/search', requireAuth(), async (c) => {
