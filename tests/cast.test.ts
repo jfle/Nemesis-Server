@@ -154,6 +154,10 @@ test('web player is rebranded as AtlasMedia with its own logo and glass overlays
   assert.ok(html.includes("'Hide watched'") && html.includes("'More filters'"));
   assert.ok(html.includes('Titles left out for missing data: '));
   assert.ok(html.includes('Finish a movie or episode to get best matches. Showing catalog order.'));
+  // The subtitle chooser says plainly when nothing came from online sources.
+  assert.ok(html.includes('No online subtitles were found for this title. You can translate the subtitles built into the video below.'));
+  assert.ok(html.includes('No online or built-in text subtitles were found for this title.'));
+  assert.ok(html.includes('No subtitles found. Open Choose subtitles below to pick or translate subtitles.'));
 });
 
 test('Cast protobuf and framing round-trip', () => {

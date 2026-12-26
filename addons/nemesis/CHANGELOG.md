@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.2
+
+The browser player now says plainly when the online subtitle search found nothing for a title, points to translating the video's built-in subtitles, and offers Retry if the search request failed. The same clear notice is shown when the video has neither online nor built-in text subtitles.
+
 ## 1.21.1
 
 Web player subtitles follow the Android player order: built-in Greek, online Greek, online subtitles translated into Greek, then the video's own built-in subtitles translated, with English fallback. Built-in translation now matches Android's retry behavior: permanent provider errors stop it, while failed or rate-limited batches keep retrying with backoff. Translation errors keep the provider HTTP status for this decision.

@@ -20,7 +20,7 @@ const run=promisify(execFile);
 const token=()=>randomBytes(24).toString('hex');
 type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string, profile:string,
   duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:Promise<Plan>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number,
-  pool?:Promise<Source[]>, translated?:Map<string,string>, translating?:boolean, failures?:number, retryAt?:number, stopped?:boolean};
+  pool?:Promise<Source[]>, poolFailed?:boolean, translated?:Map<string,string>, translating?:boolean, failures?:number, retryAt?:number, stopped?:boolean};
 const entries=new Map<string,Entry>();
 function clear(e:Entry){
   e.child?.kill('SIGKILL');
@@ -245,15 +245,18 @@ function translateLive(e:Entry,source:{start:number,end:number,text:string}[],at
   }
   return {cues,pending:missing.length>0&&!e.stopped,failed:!!e.stopped&&cues.length===0};
 }
+function poolFor(e:Entry){
+  return e.pool??=sources(e,bounded).catch(()=>{e.poolFailed=true;return [] as Source[]});
+}
 /** What the viewer can choose by hand: the video's own text subtitles and the OpenSubtitles results. */
 async function options(e:Entry){
-  const pool=await(e.pool??=sources(e,bounded).catch(()=>[]));
+  const pool=await poolFor(e);
   const own=(e.tracks||[]).filter(t=>t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name)).map(t=>({
     index:t.index as number,lang:String(t.tags?.language||'und'),label:String(t.tags?.title||''),active:t.index===e.nativeIndex}));
   const byLang=new Map<string,number>();
   const online=pool.map((s,i)=>({i,lang:s.lang,name:LANGUAGE_NAMES[s.lang]||s.lang,label:s.label,exact:s.exact}))
     .filter(s=>{const n=byLang.get(s.lang)||0;byLang.set(s.lang,n+1);return n<4}).slice(0,40);
-  return {embedded:own,online,translate:await canTranslate(e)};
+  return {embedded:own,online,translate:await canTranslate(e),onlineFailed:!!e.poolFailed};
 }
 /** A choice from [options]: "embedded:<stream index>" or "online:<result number>", optionally translated into Greek. */
 function choose(e:Entry,choice:string,translate:boolean){
@@ -268,7 +271,7 @@ function choose(e:Entry,choice:string,translate:boolean){
     e.subtitle=Promise.resolve(translate?{lang:'ell',embedded:true,exact:true,translated:true,from:lang,cues:[],step:'manual'}:{lang,embedded:true,exact:true,cues:[],step:'manual'});
   }else if(kind==='online'){
     e.subtitle=(async()=>{
-      const s=(await(e.pool??=sources(e,bounded).catch(()=>[])))[n];
+      const s=(await poolFor(e))[n];
       if(!s)return {cues:[]} as Plan;
       const cues=parse((await bounded(s.url)).bytes.toString('utf8'));
       return translate?{lang:'ell',cues:[],source:cues,exact:s.exact,translated:true,from:s.lang,label:s.label,step:'manual'}

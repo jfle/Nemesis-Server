@@ -310,7 +310,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       const how=r.translated?(r.embedded?' · translated from the built-in '+langName(r.from):' · translated from '+langName(r.from)+' (OpenSubtitles)')
         :r.embedded?' · built in':r.exact?' · made for this file':r.step==='fallback'?' · no Greek found':' · OpenSubtitles';
       if(!r.cues?.length){
-        subStatus.textContent=r.translated?'Translating to Greek from '+langName(r.from)+'…':r.embedded?name+how+' · waiting for dialogue':'No matching subtitles';
+        subStatus.textContent=r.translated?'Translating to Greek from '+langName(r.from)+'…':r.embedded?name+how+' · waiting for dialogue':'No subtitles found. Open Choose subtitles below to pick or translate subtitles.';
         return;
       }
       if(pendingFinished)castNeedsReload=true;
@@ -353,7 +353,14 @@ function playMedia(item, selectedSeason, selectedEpisode){
         ...o.embedded.map(t=>row('Built in · '+langName(t.lang==='gre'?'ell':t.lang==='en'?'eng':t.lang)+(t.label?' · '+t.label:''),'embedded:'+t.index,t.lang,t.active?'in use':'')),
         ...o.online.map(s=>row('OpenSubtitles · '+s.name,'online:'+s.i,s.lang,(s.exact?'made for this file · ':'')+s.label)),
       ];
-      choices.replaceChildren(...(rows.length?rows:[el('span',{class:'meta',text:'No other subtitles found for this stream.'})]),
+      // Say plainly when nothing came from OpenSubtitles, and point at the video's own subtitles to translate.
+      const notice=o.online.length?null:el('span',{class:'meta',text:o.onlineFailed
+        ?'The online subtitle search failed.'+(o.embedded.length?' You can translate the subtitles built into the video below.':'')
+        :o.embedded.length?'No online subtitles were found for this title. You can translate the subtitles built into the video below.'
+        :'No online or built-in text subtitles were found for this title.'});
+      choices.replaceChildren(
+        ...(notice?[el('div',{class:'toolbar'},notice,o.onlineFailed?button('Retry',()=>loadChoices()):null)]:[]),
+        ...(rows.length?rows:o.online.length?[el('span',{class:'meta',text:'No other subtitles found for this stream.'})]:[]),
         o.translate?el('span',{class:'meta',text:''}):el('span',{class:'meta',text:'Translation needs a provider on the server.'}));
     }catch(e){choices.textContent='Could not list subtitles. '+e.message}
   }
