@@ -50,6 +50,13 @@ export function providerKinds() {
   return Object.entries(KINDS).map(([id, k]) => ({ id, type: k.type, baseUrl: k.baseUrl, model: k.model, label: LABELS[id] ?? id }));
 }
 
+/** HTTP status of a provider failure, when a provider answered with an error status. */
+function providerErrorStatus(error: unknown): number | undefined {
+  const message = error instanceof Error ? error.message : '';
+  const status = Number((error as { status?: unknown } | null)?.status ?? /Provider returned (\d{3})/.exec(message)?.[1]);
+  return Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+}
+
 function isProvider(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -237,12 +244,14 @@ export class AiService {
     for (let i = 0; i < lines.length; i += STEP) {
       const batch = lines.slice(i, i + STEP);
       let translated: string[] | undefined;
+      let failureStatus: number | undefined;
       for (const provider of providers) {
         signal.throwIfAborted();
         try {
           translated = await run(provider, batch, language, signal, session);
           break;
         } catch (error) {
+          failureStatus = providerErrorStatus(error) ?? failureStatus;
           logEvent('translation', 'warn', `Translation provider ${provider.id} failed on a batch`, {
             provider: provider.id, kind: provider.kind, language, batch: batch.length,
             error: error instanceof Error ? error.message : String(error),
@@ -250,7 +259,12 @@ export class AiService {
           signal.throwIfAborted();
         }
       }
-      if (!translated) throw new Error('The translation providers could not translate this batch.');
+      if (!translated) {
+        // Keep the provider's HTTP status so the player can stop on permanent errors and retry transient ones.
+        const error = new Error('The translation providers could not translate this batch.') as Error & { status?: number };
+        if (failureStatus !== undefined) error.status = failureStatus;
+        throw error;
+      }
       result.push(...translated);
     }
     return result;

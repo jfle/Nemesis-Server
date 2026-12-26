@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1
+
+Web player subtitles follow the Android player order: built-in Greek, online Greek, online subtitles translated into Greek, then the video's own built-in subtitles translated, with English fallback. Built-in translation now matches Android's retry behavior: permanent provider errors stop it, while failed or rate-limited batches keep retrying with backoff. Translation errors keep the provider HTTP status for this decision.
+
 ## 1.21.0
 
 Discover in the browser player matches the AtlasMedia Player: Best match order from recently finished titles, Similar to notes, mood, time or episode length, seasons, completion and hide-watched filters, with missing-data notices.

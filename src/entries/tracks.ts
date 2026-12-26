@@ -144,13 +144,13 @@ export function preferredSubtitleIndex(tracks:any[]):number|undefined{
 }
 export const LANGUAGE_NAMES:Record<string,string>={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian',por:'Portuguese',nld:'Dutch',rus:'Russian',tur:'Turkish'};
 /**
- * Automatic stream subtitle order:
+ * Automatic stream subtitle order, matching AtlasMedia Player:
  * 1. Greek built into the video;
  * 2. Greek made for this exact file;
  * 3. other available Greek subtitles;
- * 4. translation of the video's own subtitles;
- * 5. the best OpenSubtitles subtitle in another language, translated into Greek (English first);
- * 6. untranslated English as the last resort.
+ * 4. the best online subtitle in another language, translated into Greek (English first);
+ * 5. translation of the video's own built-in subtitles (only after online files and their translations fail);
+ * 6. untranslated English, then other built-in subtitles as the last resort.
  * [canTranslate]: a server translation provider is configured. The translation itself runs in streams.ts.
  */
 export async function captions(e:Media,download:Download,canTranslate=false,target='ell'):Promise<Plan>{
@@ -166,10 +166,10 @@ export async function captions(e:Media,download:Download,canTranslate=false,targ
     const cues=await fetchCues(s);
     if(cues)return {lang:target,cues,shift:0,exact:s.exact,label:s.label,step:s.exact?'exact':'online'};
   }
-  if(native&&canTranslate)return {lang:target,embedded:true,exact:true,translated:true,from:nativeLang,cues:[],step:'translate-embedded'};
   if(canTranslate){
-    const order=['eng','deu','fra','spa','ita'];
-    const rank=(l:string)=>{const i=order.indexOf(l);return i<0?order.length:i};
+    // Like the player: human subtitles found online and their translations come before translating the
+    // video's own text. English is the default source language; other languages follow by match score.
+    const rank=(l:string)=>l==='eng'?0:1;
     const candidates=pool.filter(x=>x.lang!==target&&x.lang&&x.lang!=='und')
       .sort((a,b)=>Number(b.exact)-Number(a.exact)||rank(a.lang)-rank(b.lang)||b.score-a.score);
     for(const s of candidates){
@@ -177,6 +177,7 @@ export async function captions(e:Media,download:Download,canTranslate=false,targ
       if(cues)return {lang:target,cues:[],source:cues,exact:s.exact,translated:true,from:s.lang,label:s.label,step:'translate-online'};
     }
   }
+  if(native&&canTranslate)return {lang:target,embedded:true,exact:true,translated:true,from:nativeLang,cues:[],step:'translate-embedded'};
   if(native&&nativeLang==='eng')return {lang:'eng',embedded:true,exact:true,cues:[],step:'fallback'};
   for(const s of pool.filter(x=>x.lang==='eng').slice(0,3)){
     const cues=await fetchCues(s);if(cues)return {lang:'eng',cues,shift:0,exact:s.exact,label:s.label,step:'fallback'};

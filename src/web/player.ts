@@ -293,8 +293,8 @@ function playMedia(item, selectedSeason, selectedEpisode){
   const NAMES={ell:'Greek',eng:'English',deu:'German',fra:'French',spa:'Spanish',ita:'Italian'};
   const langName=(l)=>NAMES[l]||l||'Subtitles';
   let syncAsked=false;
-  // Use embedded Greek, then online Greek (exact matches first), then translate embedded
-  // or online subtitles, with English as the fallback. Built-in and translated subtitles
+  // Use embedded Greek, then online Greek, then translate online subtitles, then translate
+  // built-in subtitles, with English as the fallback. Built-in and translated subtitles
   // grow while you watch, so they are asked for again every few seconds.
   function captionsFor(id,path,query){
     clearTimeout(subTimer);

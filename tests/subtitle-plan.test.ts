@@ -62,6 +62,22 @@ test('translate built-in English when all Greek results are unusable', async t =
   assert.equal(plan.from, 'eng');
 });
 
+test('translate an online subtitle before the video\'s built-in subtitles', async t => {
+  const download = setup(t, [{ url: 'https://os/fre', lang: 'fre' }, { url: 'https://os/eng', lang: 'eng' }]);
+  const plan = await captions(media(english) as any, download as any, true);
+  assert.equal(plan.step, 'translate-online');
+  assert.equal(plan.from, 'eng');
+  assert.equal(plan.lang, 'ell');
+  assert.equal(plan.source?.length, 40);
+});
+
+test('unreadable online subtitles fall through to translating the built-in track', async t => {
+  setup(t, [{ url: 'https://os/eng-broken', lang: 'eng' }]);
+  const plan = await captions(media(english) as any, async () => { throw Error('unavailable'); }, true);
+  assert.equal(plan.step, 'translate-embedded');
+  assert.equal(plan.from, 'eng');
+});
+
 test('without built-in subtitles: other online Greek, then a translation, then English', async t => {
   let download = setup(t, [{ url: 'https://os/ell-other', lang: 'ell' }, { url: 'https://os/eng', lang: 'eng' }]);
   assert.equal((await captions(media() as any, download as any, true)).step, 'online');

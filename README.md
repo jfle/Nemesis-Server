@@ -88,6 +88,7 @@ Assistant Add-on Store and install **AtlasMedia Server**. Step by step:
   `translation_providers` to fix their order (including `opencode-go` with an
   OpenCode Go subscription key). Every client translates through the server,
   so no device stores or sends a provider key.
+  Automatic subtitle order matches the Android player: built-in Greek, online Greek, online subtitles translated into Greek, then the video's own built-in subtitles translated, with English fallback. Translation retries dropped batches with backoff and stops only on permanent provider errors.
 
 ### Five-day logs, readable by AI over the LAN
 - Structured logs stay for five days in `/data/logs`: player diagnostics and errors, translation failures, stream/transmission errors, subtitle sync failures and Cast errors.

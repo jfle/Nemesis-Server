@@ -20,7 +20,7 @@ const run=promisify(execFile);
 const token=()=>randomBytes(24).toString('hex');
 type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string, profile:string,
   duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:Promise<Plan>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number,
-  pool?:Promise<Source[]>, translated?:Map<string,string>, translating?:boolean, failures?:number};
+  pool?:Promise<Source[]>, translated?:Map<string,string>, translating?:boolean, failures?:number, retryAt?:number, stopped?:boolean};
 const entries=new Map<string,Entry>();
 function clear(e:Entry){
   e.child?.kill('SIGKILL');
@@ -213,23 +213,37 @@ function translateLive(e:Entry,source:{start:number,end:number,text:string}[],at
   const done=e.translated??=new Map();
   const cues=source.filter(c=>done.has(key(c))).map(c=>({...c,text:done.get(key(c))!}));
   const missing=source.filter(c=>!done.has(key(c)));
-  if((e.failures||0)>=3)return {cues,pending:false,failed:cues.length===0};
+  if(e.stopped)return {cues,pending:false,failed:cues.length===0};
   const ai=translatorOf();
-  if(missing.length&&!e.translating&&ai){
+  if(missing.length&&!e.translating&&ai&&Date.now()>=(e.retryAt||0)){
     const batch=[...missing.filter(c=>c.end>=at-5),...missing.filter(c=>c.end<at-5)].slice(0,60);
     e.translating=true;
     ai.translate(e.profile,batch.map(c=>c.text),'Greek',AbortSignal.timeout(110000))
-      .then(lines=>{batch.forEach((c,i)=>done.set(key(c),lines[i]!));e.failures=0})
+      .then(lines=>{batch.forEach((c,i)=>done.set(key(c),lines[i]!));e.failures=0;e.retryAt=0})
       .catch(error=>{
-        e.failures=(e.failures||0)+1;
-        logEvent('translation',(e.failures>=3?'error':'warn'),'Live subtitle translation batch failed',{
-          id:e.id,profile:e.profile,batch:batch.length,failures:e.failures,
-          error:error instanceof Error?error.message:String(error),
-        });
+        // Permanent provider errors stop this subtitle; dropped connections and rate limits keep retrying with
+        // backoff while the player polls, like the Android player's built-in translation.
+        const status=Number((error as {status?:unknown}|null)?.status);
+        const permanent=Number.isInteger(status)&&status>=400&&status<500&&status!==408&&status!==429;
+        if(permanent){
+          e.stopped=true;
+          logEvent('translation','error','Live subtitle translation stopped',{
+            id:e.id,profile:e.profile,batch:batch.length,status,
+            error:error instanceof Error?error.message:String(error),
+          });
+        }else{
+          e.failures=(e.failures||0)+1;
+          const retryInMs=Math.min(30_000,2_000*2**Math.min(e.failures-1,4));
+          e.retryAt=Date.now()+retryInMs;
+          logEvent('translation',(e.failures>=3?'error':'warn'),'Live subtitle translation batch failed',{
+            id:e.id,profile:e.profile,batch:batch.length,failures:e.failures,retryInMs,
+            error:error instanceof Error?error.message:String(error),
+          });
+        }
       })
       .finally(()=>{e.translating=false});
   }
-  return {cues,pending:missing.length>0,failed:false};
+  return {cues,pending:missing.length>0&&!e.stopped,failed:!!e.stopped&&cues.length===0};
 }
 /** What the viewer can choose by hand: the video's own text subtitles and the OpenSubtitles results. */
 async function options(e:Entry){
@@ -245,7 +259,7 @@ async function options(e:Entry){
 function choose(e:Entry,choice:string,translate:boolean){
   const [kind,raw]=choice.split(':');const n=Number(raw);
   if(!Number.isInteger(n)||n<0)return;
-  e.alignment=undefined;e.translated=undefined;e.failures=0;
+  e.alignment=undefined;e.translated=undefined;e.failures=0;e.retryAt=0;e.stopped=false;
   if(kind==='embedded'){
     const track=(e.tracks||[]).find(t=>t.index===n&&t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name));
     if(!track)return;
