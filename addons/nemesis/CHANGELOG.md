@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.1
+
+The browser player uses only streams up to 1080p again, like casting. The server shrank 4K streams to 1080p anyway, so they cost processor time and bandwidth without a better picture. If a title has only larger streams, the player says so, and "Instant only" does not list it. TVs and tablets with the AtlasMedia Player app are not affected.
+
 ## 1.24.0
 
 Every Home Assistant user now has a library and watch history of their own, which start empty. One profile is the master: TVs and tablets are linked to it by default, whoever approves them, and the person approving can choose their own library instead. On existing servers the master is the profile your TVs already use. The first Home Assistant account to open AtlasMedia used to be given the existing library even if it belonged to someone else; if so, it leaves that library and gets its own. A browser shared by two Home Assistant users no longer stays signed in as the previous one.

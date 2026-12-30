@@ -1,7 +1,7 @@
 import { Operations } from '../homeassistant/operations.js';
 import { attachControl } from '../homeassistant/control.js';
 import { registerPlayerSource } from './player-source.js';
-import { registerStreams, prepareCastStream, castableEntry, entryOpen, closeEntry } from './streams.js';
+import { registerStreams, prepareCastStream, entryOpen, closeEntry } from './streams.js';
 import { registerCastRoutes } from './cast.js';
 import { CastDiscovery, localLanIp } from '../cast/discovery.js';
 import { CastManager } from '../cast/manager.js';
@@ -93,7 +93,6 @@ async function main(): Promise<void> {
     entryExists: entryOpen,
     closeEntry,
     prepareMedia: (profileId, input) => prepareCastStream(profileId, input),
-    castable: castableEntry,
   });
   registerCastRoutes(app, castManager);
   registerLogReadRoutes(app, logStore, logToken);

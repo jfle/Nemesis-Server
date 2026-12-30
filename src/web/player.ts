@@ -256,7 +256,7 @@ function playMedia(item, selectedSeason, selectedEpisode, onClose){
       const result=await api('/web/play/'+encodeURIComponent(item.id),{method:'POST',body:target});
       if(!video.isConnected)return;
       queue=result.sources;
-      if(!queue.length){msg.textContent='No direct streams found for this title. Try again later.';next.hidden=true;return}
+      if(!queue.length){msg.textContent=result.onlyAboveHd?'Only streams above 1080p were found. The web player plays up to 1080p.':'No direct streams found for this title. Try again later.';next.hidden=true;return}
       advance();
     }catch(e){msg.textContent=e.message}
   }
@@ -720,20 +720,6 @@ function playMedia(item, selectedSeason, selectedEpisode, onClose){
   async function startCast(device){
     const direct=url.value.trim();
     if(!ticket&&!(/^https:\/\//i.test(direct))){msg.textContent='Play an AtlasMedia stream or enter an HTTPS video URL before casting.';castPanel.style.display='none';return}
-    if(ticket){
-      const open=ticket;
-      castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Checking the stream…';
-      try{
-        const source=(await api('/web/cast-source/'+open,{method:'POST'})).ticket;
-        if(source!==open){
-          // Casting is limited to 1080p. Play that stream here first, so subtitles and markers match what the TV gets.
-          if(!video.isConnected||ticket!==open){api('/web/close/'+source,{method:'POST'}).catch(()=>{});castStatus.textContent='';castButton.disabled=false;return}
-          queue.unshift(source);await advance();
-          if(ticket===source&&series)segments=await api('/web/media/'+source+'/markers').catch(()=>segments);
-        }
-        if(!video.isConnected||ticket!==source){castStatus.textContent='';castButton.disabled=false;return}
-      }catch(e){castStatus.textContent='';castButton.disabled=false;msg.textContent=e.message;return}
-    }
     const body={device:device.id,title:item?.title||'AtlasMedia',position:video.currentTime||(ticket&&!started?position:0)||0,lang:subLang,cues:activeCues(),markers:segments,mode:mode.value};
     if(ticket)body.ticket=ticket;else body.url=direct;
     castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Starting cast on '+device.name+'…';

@@ -50,8 +50,6 @@ export interface CastManagerDeps {
   /** LAN-reachable base URL of this server (the Cast device fetches from it). */
   baseUrl: () => string;
   entryExists?: (ticket: string) => boolean;
-  /** False when the open stream is above the 1080p limit for casting. */
-  castable?: (ticket: string) => Promise<boolean>;
   closeEntry?: (ticket: string) => void;
   prepareMedia?: (profileId: string, input: { id: string; type?: string; position: number; title?: string }) => Promise<PreparedCastMedia>;
   clientFactory?: (device: CastDevice) => CastClientLike;
@@ -346,9 +344,6 @@ export class CastManager {
       ticket = input.ticket;
       if (this.deps.entryExists && !this.deps.entryExists(ticket)) {
         throw new CastError('This stream is no longer open. Start playback again and then cast.', 410);
-      }
-      if (this.deps.castable && !(await this.deps.castable(ticket).catch(() => false))) {
-        throw new CastError('Casting is limited to streams up to 1080p.', 409);
       }
       contentId = `${base}/api/web/media/${encodeURIComponent(ticket)}/index.m3u8`;
       contentType = 'application/x-mpegURL';
