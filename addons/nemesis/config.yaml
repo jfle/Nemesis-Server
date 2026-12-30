@@ -1,5 +1,5 @@
 name: AtlasMedia Server
-version: "1.22.1"
+version: "1.23.0"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.
@@ -36,6 +36,11 @@ homeassistant_api: true
 # Supervisor is called over the add-on's own socket, so it needs no network token.
 # Older Supervisor versions ignore this and the add-on uses their token.
 supervisor_api_tcp: false
+# Hardware HEVC decoding on a Raspberry Pi 5: the decoder itself, and the memory it decodes into.
+# Machines without them ignore both settings.
+video: true
+devices:
+  - /dev/dma_heap/system
 options:
   tmdb_read_token: ""
   aiostreams_url: ""

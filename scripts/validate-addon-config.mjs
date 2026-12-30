@@ -325,9 +325,37 @@ const addonsDir = join(REPO_ROOT, "addons");
 const dirs = findAddonDirs(addonsDir);
 if (dirs.length === 0) fail("addons/", "no app found (expected <app>/config.yaml)");
 
+/** Supervisor drops a translation file it cannot parse, and the option names and descriptions disappear with it. */
+function checkTranslations(dir) {
+  let files = [];
+  try {
+    files = readdirSync(join(dir, "translations")).filter((name) => /\.(ya?ml|json)$/.test(name));
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+  for (const name of files) {
+    const path = join(dir, "translations", name);
+    const label = relative(REPO_ROOT, path).split("\\").join("/");
+    let data;
+    try {
+      data = parseYaml(readFileSync(path, "utf8"));
+    } catch (err) {
+      fail(label, `invalid YAML: ${err.message.split("\n")[0]}`);
+      continue;
+    }
+    for (const [key, entry] of Object.entries(data?.configuration ?? {})) {
+      if (typeof entry?.name !== "string") fail(label, `configuration.${key}.name: must be a string`);
+      if (entry?.description != null && typeof entry.description !== "string") {
+        fail(label, `configuration.${key}.description: must be a string`);
+      }
+    }
+  }
+}
+
 const slugs = new Map();
 for (const dir of dirs) {
   checkBoms(dir);
+  checkTranslations(dir);
   const data = validateAddon(dir);
   if (data?.slug) {
     if (slugs.has(data.slug)) {

@@ -1,7 +1,7 @@
 import type { App } from '../http/context.js';
 import { requireAuth } from '../http/middleware.js';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, mkdtempSync, existsSync, rmSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, mkdtempSync, existsSync, rmSync, readdirSync, unlinkSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
@@ -18,16 +18,18 @@ const translatorOf=()=>sharedTranslator();
 
 const run=promisify(execFile);
 const token=()=>randomBytes(24).toString('hex');
-type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string, profile:string,
+export type Entry={url:string, filename:string, id:string, type:string, expires:number, local:string, profile:string,
   duration?:number, tracks?:any[], folder?:string, child?:ChildProcess, first?:number, latest?:number, probe?:Promise<void>, subtitle?:Promise<Plan>,nativeIndex?:number,alignment?:ReturnType<typeof sync>,lastSegment?:number,
-  pool?:Promise<Source[]>, poolFailed?:boolean, translated?:Map<string,string>, translating?:boolean, failures?:number, retryAt?:number, stopped?:boolean};
+  pool?:Promise<Source[]>, poolFailed?:boolean, translated?:Map<string,string>, translating?:boolean, failures?:number, retryAt?:number, stopped?:boolean, hardware?:boolean, software?:boolean, hdOnly?:boolean};
 const entries=new Map<string,Entry>();
-function clear(e:Entry){
-  e.child?.kill('SIGKILL');
+export function clear(e:Entry){
+  // Forget the process before it exits, so stopping it on purpose is not mistaken for a failed conversion.
+  const child=e.child;e.child=undefined;
+  child?.kill('SIGKILL');
   if(e.folder)rmSync(e.folder,{recursive:true,force:true});
   e.folder=undefined;
 }
-setInterval(()=>{for(const [k,e] of entries)if(e.expires<Date.now()){clear(e);entries.delete(k)}else if(e.child&&Date.now()-(e.lastSegment||0)>120000){clear(e);e.child=undefined}},30000).unref();
+setInterval(()=>{for(const [k,e] of entries)if(e.expires<Date.now()){clear(e);entries.delete(k)}else if(e.child&&Date.now()-(e.lastSegment||0)>120000)clear(e)},30000).unref();
 
 // Resolve every redirect independently and pin the outgoing connection to a public address.
 async function request(raw:string,range?:string,depth=0):Promise<IncomingMessage>{
@@ -84,9 +86,10 @@ function probe(e:Entry){
   return e.probe??=(async()=>{
     const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
       '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg','-analyzeduration','3000000','-probesize','4000000',
-      '-show_entries','format=duration:stream=index,codec_type,codec_name,width,height:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
+      '-show_entries','format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
     const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
     if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
+    if(e.hdOnly&&result.streams.some((t:any)=>t.codec_type==='video'&&(t.width>1920||t.height>1088)))throw Error('Stream is above 1080p');
     e.duration=duration;e.tracks=result.streams;
     e.nativeIndex=preferredSubtitleIndex(e.tracks!);
   })();
@@ -104,16 +107,72 @@ const BEHIND=12;
 /**
  * Transcode settings that stay faster than real time on a Raspberry Pi 5. Output is always 8-bit, because browsers and
  * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. 4K sources get a smaller picture and
- * cheaper decoding, since decoding alone takes most of the processor.
+ * cheaper decoding, since decoding alone takes most of the processor. With hardware decoding they need neither.
  */
-export function videoSettings(track?:{width?:number,height?:number}){
-  const large=(track?.width||0)>2048||(track?.height||0)>1200;
+export function videoSettings(track?:{width?:number,height?:number,pix_fmt?:string},hardware=false){
+  const large=!hardware&&((track?.width||0)>2048||(track?.height||0)>1200);
   const [width,crf,rate]=large?[854,24,2]:[1280,23,4];
+  // Asking for hardware frames makes FFmpeg stop when the decoder is unavailable. Otherwise it would silently decode in
+  // software with these heavier settings, which is slower than real time for 4K.
+  const download=hardware?'hwdownload,format='+(track?.pix_fmt||'yuv420p')+',':'';
   return {
-    input:['-threads','4',...(large?['-skip_loop_filter','all','-skip_frame','noref']:[])],
-    output:['-vf','fps=24,scale=min('+width+'\\,iw):-2:flags=fast_bilinear,format=yuv420p','-c:v','libx264','-preset','ultrafast',
+    input:hardware?['-hwaccel','drm','-hwaccel_output_format','drm_prime']:['-threads','4',...(large?['-skip_loop_filter','all','-skip_frame','noref']:[])],
+    output:['-vf',download+'fps=24,scale=min('+width+'\\,iw):-2:flags=fast_bilinear,format=yuv420p','-c:v','libx264','-preset','ultrafast',
       '-crf',String(crf),'-maxrate',rate+'M','-bufsize',rate*2+'M','-threads','4'],
   };
+}
+/** Formats the Raspberry Pi 5 decoder accepts: 8-bit and 10-bit 4:2:0 HEVC. */
+export function hardwareTrack(track?:{codec_name?:string,pix_fmt?:string}){
+  return track?.codec_name==='hevc'&&['yuv420p','yuv420p10le'].includes(track.pix_fmt||'');
+}
+/** Path of the FFmpeg build that can use the Raspberry Pi decoder, when this machine has one the add-on may open. */
+function hardwareFfmpeg(){
+  const binary=process.env.FFMPEG_RPI||'/opt/ffmpeg-rpi/ffmpeg',names=process.env.V4L_NAMES||'/sys/class/video4linux';
+  try{
+    if(!existsSync(binary))return;
+    const device=readdirSync(names).find(x=>readFileSync(join(names,x,'name'),'utf8').trim()==='rpi-hevc-dec');
+    if(!device)return;
+    closeSync(openSync('/dev/'+device,'r+'));
+    return binary;
+  }catch{return}
+}
+/** Starts converting at segment n. If the hardware decoder fails, the same position is converted again in software. */
+export function transcode(e:Entry,n:number,dir:string){
+  const english=e.tracks?.find(t=>t.codec_type==='audio'&&t.tags?.language==='eng');
+  const track=e.tracks?.find(t=>t.codec_type==='video');
+  const binary=e.software||!hardwareTrack(track)?undefined:hardwareFfmpeg();
+  const video=videoSettings(track,!!binary);
+  const child=spawn(binary||process.env.FFMPEG||'ffmpeg',['-nostdin','-v','error','-protocol_whitelist','tcp,http',
+    '-reconnect','1','-reconnect_streamed','1','-reconnect_delay_max','5',
+    '-ss',String(n*seconds),...video.input,'-i',e.local,'-map','0:v:0','-map',english?'0:'+english.index:'0:a:0?',
+    '-sn',...video.output,
+    '-g','144','-keyint_min','144','-sc_threshold','0','-c:a','aac','-ac','2','-b:a','160k',
+    '-output_ts_offset',String(n*seconds),'-f','hls','-hls_time','6','-start_number',String(n),'-hls_flags','temp_file',
+    '-hls_segment_filename',join(dir,'%d.ts'),join(dir,'index.m3u8'),
+    ...(e.nativeIndex===undefined?[]:['-map','0:'+e.nativeIndex,'-c:s','srt','-flush_packets','1','-f','srt',join(dir,'embedded.srt')])],{stdio:'ignore'});
+  e.child=child;e.hardware=!!binary;
+  if(binary)logEvent('stream','info','Hardware video decoding started',{id:e.id,segment:n});
+  const failed=(error:unknown)=>{
+    if(e.child!==child)return;
+    e.child=undefined;
+    if(!binary){logError('stream','FFmpeg stopped with an error',error,{id:e.id,segment:n});return}
+    e.software=true;
+    logEvent('stream','warn','Hardware video decoding failed, using software',{id:e.id,segment:n,error:String(error)});
+    // Nothing finished yet: the viewer is still waiting for this position. Otherwise the next request restarts it.
+    if(!existsSync(join(dir,n+'.ts')))transcode(e,n,dir);
+  };
+  child.on('error',failed);
+  child.on('exit',(code,signal)=>{if(code!==0)failed(Error('exit '+(code??signal)))});
+  let paused=false;
+  const monitor=setInterval(()=>{
+    if(e.child!==child||child.exitCode!==null||child.signalCode){clearInterval(monitor);return}
+    try{
+      const files=readdirSync(dir).filter(x=>x.endsWith('.ts'));
+      for(const f of files)if(parseInt(f)<e.latest!-BEHIND)unlinkSync(join(dir,f));
+      const ahead=files.some(x=>parseInt(x)>e.latest!+AHEAD);
+      if(paused!==ahead&&process.platform!=='win32'){child.kill(ahead?'SIGSTOP':'SIGCONT');paused=ahead}
+    }catch{clearInterval(monitor)}
+  },500);monitor.unref();
 }
 async function segment(e:Entry,n:number){
   if(!e.duration||n*seconds>=e.duration)throw Error();
@@ -125,28 +184,7 @@ async function segment(e:Entry,n:number){
     clear(e);
     const dir=mkdtempSync(join(tmpdir(),'nemesis-'));
     e.folder=dir;e.first=n;
-    const english=e.tracks?.find(t=>t.codec_type==='audio'&&t.tags?.language==='eng');
-    const video=videoSettings(e.tracks?.find(t=>t.codec_type==='video'));
-    const child=spawn(process.env.FFMPEG||'ffmpeg',['-nostdin','-v','error','-protocol_whitelist','tcp,http',
-      '-reconnect','1','-reconnect_streamed','1','-reconnect_delay_max','5',
-      '-ss',String(n*seconds),...video.input,'-i',e.local,'-map','0:v:0','-map',english?'0:'+english.index:'0:a:0?',
-      '-sn',...video.output,
-      '-g','144','-keyint_min','144','-sc_threshold','0','-c:a','aac','-ac','2','-b:a','160k',
-      '-output_ts_offset',String(n*seconds),'-f','hls','-hls_time','6','-start_number',String(n),'-hls_flags','temp_file',
-      '-hls_segment_filename',join(dir,'%d.ts'),join(dir,'index.m3u8'),
-      ...(e.nativeIndex===undefined?[]:['-map','0:'+e.nativeIndex,'-c:s','srt','-flush_packets','1','-f','srt',join(dir,'embedded.srt')])],{stdio:'ignore'});
-    e.child=child;
-    child.on('error',error=>{logError('stream','FFmpeg process failed to start',error,{id:e.id,segment:n});if(e.child===child)e.child=undefined});
-    let paused=false;
-    const monitor=setInterval(()=>{
-      if(e.child!==child||child.exitCode!==null||child.signalCode){clearInterval(monitor);return}
-      try{
-        const files=readdirSync(dir).filter(x=>x.endsWith('.ts'));
-        for(const f of files)if(parseInt(f)<e.latest!-BEHIND)unlinkSync(join(dir,f));
-        const ahead=files.some(x=>parseInt(x)>e.latest!+AHEAD);
-        if(paused!==ahead&&process.platform!=='win32'){child.kill(ahead?'SIGSTOP':'SIGCONT');paused=ahead}
-      }catch{clearInterval(monitor)}
-    },500);monitor.unref();
+    transcode(e,n,dir);
   }
   const dir=e.folder!,file=join(dir,n+'.ts');
   for(let i=0;i<320&&dir===e.folder;i++){
@@ -154,8 +192,22 @@ async function segment(e:Entry,n:number){
     if(!e.child||e.child.exitCode!==null)break;
     await sleep(100);
   }
+  // A decoder that hangs never exits, so give up on it here and let the next request use software.
+  if(e.hardware&&e.child&&dir===e.folder&&e.latest===n){
+    e.software=true;clear(e);
+    logEvent('stream','warn','Hardware video decoding stalled, using software',{id:e.id,segment:n});
+  }
   logEvent('stream','warn','FFmpeg segment unavailable',{id:e.id,segment:n,profile:e.profile});
   throw Error();
+}
+/** Whether a stream's labels say it is above 1080p. The file name decides first; "UHD BluRay 1080p" is a 1080p file. */
+export function aboveHd(...labels:unknown[]){
+  for(const label of labels){
+    const text=String(label||'');
+    if(/(?<![a-z0-9])(?:1080|720|576|540|480|360)[pi](?![a-z0-9])/i.test(text))return false;
+    if(/(?<![a-z0-9])(?:4320p?|2160p?|1440p|[48]k|uhd)(?![a-z0-9])/i.test(text))return true;
+  }
+  return false;
 }
 function score(label:string){
   return (/⚡|cached|\[RD\+\]/i.test(label)?30:0)+(/1080/.test(label)?20:/720/.test(label)?15:0)+
@@ -166,7 +218,7 @@ function score(label:string){
  * aggregator) manifest link from the add-on settings. The aggregator does the
  * combining and ranking; this server builds no provider links of its own.
  */
-type StreamCandidate={url:string,filename:string,score:number};
+type StreamCandidate={url:string,filename:string,score:number,aboveHd:boolean};
 async function streamCandidates(type:string,key:string):Promise<StreamCandidate[]>{
   const providers=streamSource();
   if(!providers.length)return [];
@@ -177,7 +229,8 @@ async function streamCandidates(type:string,key:string):Promise<StreamCandidate[
       const a=(await res.json() as any).streams;
       return Array.isArray(a)?a.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map(s=>{
         const filename=String(s.behaviorHints?.filename||'');
-        return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' '))};
+        return {url:s.url as string,filename,score:score([filename,s.name,s.title,s.description].join(' ')),
+          aboveHd:aboveHd(filename,s.name,s.title,s.description)};
       }):[];
     }catch(error){
       logEvent('stream','warn','Stream source lookup failed',{type,key,provider:index,error:error instanceof Error?error.message:String(error)});
@@ -191,12 +244,12 @@ async function streamCandidates(type:string,key:string):Promise<StreamCandidate[
   }
   return out;
 }
-function addEntries(candidates:StreamCandidate[],key:string,type:string,profileId:string,port:number,limit:number){
+function addEntries(candidates:StreamCandidate[],key:string,type:string,profileId:string,port:number,limit:number,hdOnly=false){
   const sources:string[]=[];
   for(const source of candidates){
     if(entries.size>=500||sources.length>=limit)break;
     const t=token();sources.push(t);
-    entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+port+'/'+t,expires:Date.now()+900000,profile:profileId});
+    entries.set(t,{url:source.url,filename:source.filename,id:key,type,local:'http://127.0.0.1:'+port+'/'+t,expires:Date.now()+900000,profile:profileId,hdOnly});
   }
   return sources;
 }
@@ -290,7 +343,7 @@ function choose(e:Entry,choice:string,translate:boolean){
   if(kind==='embedded'){
     const track=(e.tracks||[]).find(t=>t.index===n&&t.codec_type==='subtitle'&&TEXT_CODECS.includes(t.codec_name));
     if(!track)return;
-    if(e.nativeIndex!==n){e.nativeIndex=n;clear(e);e.child=undefined}
+    if(e.nativeIndex!==n){e.nativeIndex=n;clear(e)}
     const lang=String(track.tags?.language||'und');
     e.subtitle=Promise.resolve(translate?{lang:'ell',embedded:true,exact:true,translated:true,from:lang,cues:[],step:'manual'}:{lang,embedded:true,exact:true,cues:[],step:'manual'});
   }else if(kind==='online'){
@@ -417,6 +470,7 @@ export function registerStreams(app:App){
             const data=await response.json() as {streams?:Array<Record<string,unknown>>};
             if(!Array.isArray(data.streams))return null;
             return data.streams.some(s=>String(s.url).startsWith('https://') &&
+              !aboveHd((s.behaviorHints as {filename?:unknown}|undefined)?.filename,s.name,s.title,s.description) &&
               /⚡|🌩|\[(?:RD|AD|PM|TB|DL|ED|OC|PK|DB|EN)\+\]|\binstant\b/i.test([s.title,s.name,s.description].join(' ')));
           }catch{return null}
         }));
@@ -432,8 +486,10 @@ export function registerStreams(app:App){
     }
     const candidates=await streamCandidates(type,key);
     const port=await sourcePort();
-    const sources=addEntries(candidates,key,type,c.get('auth').profileId,port,8);
-    return c.json({sources});
+    // The browser player uses streams up to 1080p; larger ones cost the server more than the browser picture gains.
+    const playable=candidates.filter(x=>!x.aboveHd);
+    const sources=addEntries(playable,key,type,c.get('auth').profileId,port,8,true);
+    return c.json({sources,...(candidates.length&&!playable.length?{onlyAboveHd:true}:{})});
   });
   app.get('/api/web/media/:ticket/:file',async c=>{
     const ticket=c.req.param('ticket'),e=entries.get(ticket),file=c.req.param('file');

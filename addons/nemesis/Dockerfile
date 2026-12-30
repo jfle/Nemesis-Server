@@ -6,6 +6,15 @@ WORKDIR /app
 # Let's Encrypt / DuckDNS certificate is available in /ssl.
 RUN apk add --no-cache openssl ffmpeg
 
+# Raspberry Pi 5 hardware HEVC decoding needs its own FFmpeg build (tools/ffmpeg-rpi in the repository).
+# Alpine's FFmpeg stays for everything else and as the fallback.
+RUN if [ "$(uname -m)" = aarch64 ]; then \
+      wget -q -O /tmp/ffmpeg-rpi.tar.gz https://github.com/jfle/Nemesis-Server/releases/download/ffmpeg-rpi-1/ffmpeg-rpi-aarch64.tar.gz \
+      && echo "23cc3ba48e880ad05dfb7f24ba932a8a7a3eb291a1ebe2ac366f70273e8c9f1d  /tmp/ffmpeg-rpi.tar.gz" | sha256sum -c - \
+      && tar -C /opt -xzf /tmp/ffmpeg-rpi.tar.gz && rm /tmp/ffmpeg-rpi.tar.gz \
+      && /opt/ffmpeg-rpi/ffmpeg -version | head -n 1; \
+    fi
+
 COPY server/package.json server/package-lock.json ./
 RUN npm ci
 

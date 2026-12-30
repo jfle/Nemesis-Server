@@ -12,6 +12,7 @@ AtlasMedia Server is licensed under the GNU General Public License, version 3 or
 | dash.js (web player) | BSD-3-Clause |
 | ipaddr.js | MIT |
 | MQTT.js (`mqtt`, Home Assistant add-on) | MIT |
+| FFmpeg, [Raspberry Pi version](https://github.com/jc-kynesim/rpi-ffmpeg), with x264 (Home Assistant add-on on aarch64; built by `tools/ffmpeg-rpi`) | GPL-3.0 |
 
 Development tools (TypeScript, tsx, yaml, @types/node) are not shipped.
 

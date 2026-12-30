@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import type { AppEnv } from '../src/http/context.js';
 import { registerPlayerSource } from '../src/entries/player-source.js';
-import { streamSource, videoSettings } from '../src/entries/streams.js';
+import { hardwareTrack, streamSource, videoSettings } from '../src/entries/streams.js';
 
 test('paired players share the configured source without receiving its install link', async t => {
   const app = new Hono<AppEnv>();
@@ -54,4 +54,17 @@ test('transcodes to capped 8-bit video and lowers the cost of 4K sources', () =>
   assert.equal(uhd.output[uhd.output.indexOf('-maxrate') + 1], '2M');
   assert.ok(uhd.input.includes('-skip_frame'));
   assert.deepEqual(videoSettings(), hd);
+});
+
+test('hardware decoding keeps full detail for 4K and is limited to formats the decoder accepts', () => {
+  const uhd = videoSettings({ width: 3840, height: 2160, pix_fmt: 'yuv420p10le' }, true);
+  assert.deepEqual(uhd.input, ['-hwaccel', 'drm', '-hwaccel_output_format', 'drm_prime']);
+  assert.ok(uhd.output[1].startsWith('hwdownload,format=yuv420p10le,fps=24,'));
+  assert.ok(uhd.output.some(x => x.includes('min(1280\\,iw)') && x.includes('format=yuv420p')));
+  assert.equal(uhd.output[uhd.output.indexOf('-maxrate') + 1], '4M');
+  assert.ok(hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv420p10le' }));
+  assert.ok(hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv420p' }));
+  assert.ok(!hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv422p10le' }));
+  assert.ok(!hardwareTrack({ codec_name: 'h264', pix_fmt: 'yuv420p' }));
+  assert.ok(!hardwareTrack());
 });

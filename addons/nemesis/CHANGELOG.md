@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.0
+
+On a Raspberry Pi 5, HEVC video (most 4K files) is now decoded by the Pi's video hardware. 4K sources play at 1280 pixels wide instead of 854, without skipped frames. If the hardware decoder is missing or fails, the server uses software decoding with the previous settings. The add-on asks for access to the video hardware for this. The descriptions of the add-on settings show again; a formatting error had hidden them.
+
 ## 1.22.1
 
 The add-on now talks to Home Assistant's Supervisor over its own private socket instead of the network address that a future Home Assistant version removes, so the "called the Supervisor API over TCP" warning no longer appears. Older Supervisor versions keep working as before.

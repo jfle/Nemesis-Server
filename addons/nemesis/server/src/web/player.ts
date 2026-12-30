@@ -256,7 +256,7 @@ function playMedia(item, selectedSeason, selectedEpisode, onClose){
       const result=await api('/web/play/'+encodeURIComponent(item.id),{method:'POST',body:target});
       if(!video.isConnected)return;
       queue=result.sources;
-      if(!queue.length){msg.textContent='No direct streams found for this title. Try again later.';next.hidden=true;return}
+      if(!queue.length){msg.textContent=result.onlyAboveHd?'Only streams above 1080p were found. The web player plays up to 1080p.':'No direct streams found for this title. Try again later.';next.hidden=true;return}
       advance();
     }catch(e){msg.textContent=e.message}
   }
