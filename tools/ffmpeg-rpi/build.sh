@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds ffmpeg with Raspberry Pi hardware HEVC decoding for the aarch64 add-on image.
 # Alpine's ffmpeg has no V4L2 Request API support, which the Pi 5 decoder (rpi-hevc-dec) needs.
+# v4l2-m2m is enabled because the request code links to its pixel format table.
 # Run inside alpine on arm64: build.sh <output directory>
 set -eu
 COMMIT=3d2e4f437aa9b4895de92d1175e3bd2a525d1df1   # jc-kynesim/rpi-ffmpeg test/9.0.3/main
@@ -15,7 +16,7 @@ git checkout -q FETCH_HEAD
   --arch=arm64 --extra-cflags='-mcpu=cortex-a76' --enable-gpl --enable-version3 \
   --disable-autodetect --disable-doc --disable-ffplay --disable-debug --disable-shared --enable-static \
   --disable-indevs --disable-outdevs \
-  --enable-zlib --enable-libx264 --enable-libdrm --enable-libudev --enable-sand --enable-v4l2-request \
+  --enable-zlib --enable-libx264 --enable-libdrm --enable-libudev --enable-sand --enable-v4l2-request --enable-v4l2-m2m \
   || { tail -60 ffbuild/config.log; exit 1; }
 grep -E 'CONFIG_(HEVC_V4L2REQUEST_HWACCEL|V4L2_REQUEST|SAND|V4L2_REQ_HEVC_VX) ' config.h config_components.h
 grep -q '#define CONFIG_HEVC_V4L2REQUEST_HWACCEL 1' config_components.h
