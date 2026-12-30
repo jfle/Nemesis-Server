@@ -1,0 +1,23 @@
+name: ffmpeg for Raspberry Pi
+
+on:
+  push:
+    branches: [feature/pi-hevc-ffmpeg]
+    paths: ["tools/ffmpeg-rpi/**", ".github/workflows/ffmpeg-rpi.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/w" alpine:3.25 sh /w/tools/ffmpeg-rpi/build.sh /w/out
+      - run: docker run --rm -v "$PWD:/w" node:24-alpine sh /w/tools/ffmpeg-rpi/check.sh /w/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-rpi-aarch64
+          path: out/
