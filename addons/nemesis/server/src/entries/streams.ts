@@ -82,6 +82,7 @@ function sourcePort(){
     server.unref();
   }));
 }
+const largeVideo=(tracks?:any[])=>!!tracks?.some(t=>t.codec_type==='video'&&(t.width>1920||t.height>1088));
 function probe(e:Entry){
   return e.probe??=(async()=>{
     const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
@@ -89,7 +90,7 @@ function probe(e:Entry){
       '-show_entries','format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
     const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
     if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
-    if(e.hdOnly&&result.streams.some((t:any)=>t.codec_type==='video'&&(t.width>1920||t.height>1088)))throw Error('Stream is above 1080p');
+    if(e.hdOnly&&largeVideo(result.streams))throw Error('Stream is above 1080p');
     e.duration=duration;e.tracks=result.streams;
     e.nativeIndex=preferredSubtitleIndex(e.tracks!);
   })();
@@ -106,13 +107,12 @@ const AHEAD=10;
 const BEHIND=12;
 /**
  * Transcode settings that stay faster than real time on a Raspberry Pi 5. Output is always 8-bit, because browsers and
- * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. Sources up to 1080p keep their size. 4K
- * sources, which only direct casts still use, get a smaller picture: 1280 wide with hardware decoding, and without it
- * 854 wide with cheaper decoding, since decoding alone then takes most of the processor.
+ * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. The picture is at most 1920 wide. 4K sources
+ * without hardware decoding get 854 wide and cheaper decoding, since decoding alone then takes most of the processor.
  */
 export function videoSettings(track?:{width?:number,height?:number,pix_fmt?:string},hardware=false){
-  const uhd=(track?.width||0)>2048||(track?.height||0)>1200,large=uhd&&!hardware;
-  const [width,crf,rate]=large?[854,24,2]:uhd?[1280,23,4]:[1920,23,6];
+  const large=!hardware&&((track?.width||0)>2048||(track?.height||0)>1200);
+  const [width,crf,rate]=large?[854,24,2]:[1920,23,6];
   // Asking for hardware frames makes FFmpeg stop when the decoder is unavailable. Otherwise it would silently decode in
   // software with these heavier settings, which is slower than real time for 4K.
   const download=hardware?'hwdownload,format='+(track?.pix_fmt||'yuv420p')+',':'';
@@ -366,6 +366,36 @@ async function embeddedSubtitleCues(e:Entry){
  * source, prepares the same subtitle plan as the browser/TV player and returns
  * both as a new stream ticket plus WebVTT-ready cues.
  */
+/** Opens the first stream up to 1080p that responds. Casts use only these; the web player may also use larger ones. */
+async function openCastSource(profileId:string,type:string,key:string){
+  const candidates=await streamCandidates(type,key);
+  if(!candidates.length)throw Error('No direct streams found for this title. Try again later.');
+  const allowed=candidates.filter(x=>!x.aboveHd);
+  if(!allowed.length)throw Error('Casting is limited to 1080p, and only larger streams were found for this title.');
+  const tokens=addEntries(allowed,key,type,profileId,await sourcePort(),6,true);
+  let chosen='';
+  try{
+    for(const t of tokens){
+      const e=entries.get(t);
+      if(!e)continue;
+      try{await probe(e);chosen=t;return t}
+      catch(error){
+        logEvent('stream','warn','Cast source probe failed',{id:key,filename:e.filename,error:error instanceof Error?error.message:String(error)});
+      }
+    }
+    logEvent('stream','error','No playable stream responded for cast',{id:key,profile:profileId});
+    throw Error('No playable stream up to 1080p responded. Try again later.');
+  }finally{
+    for(const t of tokens)if(t!==chosen)closeEntry(t);
+  }
+}
+/** Whether an open stream may be cast. Larger ones are for the web player only. */
+export async function castableEntry(ticket:string){
+  const e=entries.get(ticket);
+  if(!e)return false;
+  await probe(e);
+  return !largeVideo(e.tracks);
+}
 export async function prepareCastStream(profileId:string,input:{id:string,type?:string;position:number;title?:string}){
   const raw=(input.id||'').trim();
   const match=/^tt\d{1,10}(?::(\d{1,4}):(\d{1,5}))?$/.exec(raw);
@@ -373,26 +403,10 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
   const type=match[1]?'series':'movie';
   const key=raw;
   if(!streamSource().length)throw Error('Add your AIOStreams link in the AtlasMedia add-on settings to cast streams.');
-  const candidates=await streamCandidates(type,key);
-  if(!candidates.length)throw Error('No direct streams found for this title. Try again later.');
-  const port=await sourcePort();
-  const tokens=addEntries(candidates,key,type,profileId,port,6);
-  let chosen:Entry|undefined;
-  let chosenTicket='';
+  const chosenTicket=await openCastSource(profileId,type,key);
+  const chosen=entries.get(chosenTicket)!;
   let succeeded=false;
   try{
-    for(const t of tokens){
-      const e=entries.get(t)!;
-      try{await probe(e);chosen=e;chosenTicket=t;break}
-      catch(error){
-        logEvent('stream','warn','Cast source probe failed',{id:key,filename:e.filename,error:error instanceof Error?error.message:String(error)});
-        closeEntry(t);
-      }
-    }
-    if(!chosen){
-      logEvent('stream','error','No playable stream responded for cast',{id:key,profile:profileId});
-      throw Error('No playable stream responded. Try again later.');
-    }
     const data=await(chosen.subtitle??=captions(chosen,bounded,await canTranslate(chosen)));
     let cues=data.cues;
     let lang=data.lang||'und';
@@ -436,9 +450,7 @@ export async function prepareCastStream(profileId:string,input:{id:string,type?:
     succeeded=true;
     return {ticket:chosenTicket,cues,lang,markers:cuts,...(input.title?{title:input.title}:{})};
   }finally{
-    for(const t of tokens){
-      if(!succeeded||t!==chosenTicket)closeEntry(t);
-    }
+    if(!succeeded)closeEntry(chosenTicket);
   }
 }
 export function registerStreams(app:App){
@@ -471,7 +483,6 @@ export function registerStreams(app:App){
             const data=await response.json() as {streams?:Array<Record<string,unknown>>};
             if(!Array.isArray(data.streams))return null;
             return data.streams.some(s=>String(s.url).startsWith('https://') &&
-              !aboveHd((s.behaviorHints as {filename?:unknown}|undefined)?.filename,s.name,s.title,s.description) &&
               /⚡|🌩|\[(?:RD|AD|PM|TB|DL|ED|OC|PK|DB|EN)\+\]|\binstant\b/i.test([s.title,s.name,s.description].join(' ')));
           }catch{return null}
         }));
@@ -487,10 +498,10 @@ export function registerStreams(app:App){
     }
     const candidates=await streamCandidates(type,key);
     const port=await sourcePort();
-    // The browser player uses streams up to 1080p; larger ones cost the server more than the browser picture gains.
-    const playable=candidates.filter(x=>!x.aboveHd);
-    const sources=addEntries(playable,key,type,c.get('auth').profileId,port,8,true);
-    return c.json({sources,...(candidates.length&&!playable.length?{onlyAboveHd:true}:{})});
+    // Ranking puts 1080p first. Two places are kept for larger streams, so "Next source" can still reach them.
+    const large=candidates.filter(x=>x.aboveHd),hd=candidates.filter(x=>!x.aboveHd);
+    const listed=new Set([...hd.slice(0,8-Math.min(2,large.length)),...large].slice(0,8));
+    return c.json({sources:addEntries(candidates.filter(x=>listed.has(x)),key,type,c.get('auth').profileId,port,8)});
   });
   app.get('/api/web/media/:ticket/:file',async c=>{
     const ticket=c.req.param('ticket'),e=entries.get(ticket),file=c.req.param('file');
@@ -532,6 +543,14 @@ export function registerStreams(app:App){
       });
       return c.json({error:{message:'Source unavailable'}},502);
     }
+  });
+  // Gives the ticket to cast for an open stream: the same one, or a 1080p stream of the same title when it is larger.
+  app.post('/api/web/cast-source/:ticket',requireAuth(),async c=>{
+    const ticket=c.req.param('ticket'),e=entries.get(ticket),profileId=c.get('auth').profileId;
+    if(!e||e.profile!==profileId||e.expires<Date.now())
+      return c.json({error:{message:'This stream is no longer open. Start playback again and then cast.'}},410);
+    try{return c.json({ticket:await castableEntry(ticket)?ticket:await openCastSource(profileId,e.type,e.id)})}
+    catch(error){return c.json({error:{message:error instanceof Error&&error.message||'Source unavailable'}},502)}
   });
   app.post('/api/web/close/:ticket',requireAuth(),c=>{
     closeEntry(c.req.param('ticket'));

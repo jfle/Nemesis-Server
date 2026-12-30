@@ -405,7 +405,7 @@ class FakeCastClient implements CastClientLike {
   close(): void { this.closed = true; }
 }
 
-function managerFixture() {
+function managerFixture(extra: { castable?: () => Promise<boolean> } = {}) {
   const clients: FakeCastClient[] = [];
   const device: CastDevice = { id: 'd1', name: 'Living Room', model: 'Chromecast', host: '10.0.0.20', port: 8009 };
   const closedTickets: string[] = [];
@@ -436,6 +436,7 @@ function managerFixture() {
     now: () => new Date('2026-12-17T10:00:00Z'),
     token: () => tokens[tokenIndex++] ?? 'f'.repeat(48),
     pollMs: 5,
+    ...extra,
   });
   return {
     manager, clients, closedTickets,
@@ -473,6 +474,13 @@ test('CastManager casts a browser ticket with subtitles, updates and stops it', 
   assert.equal(manager.subtitleDocument(token), null);
   assert.equal(manager.list('profile-1').length, 0);
   assert.deepEqual(closedTickets, []); // browser owns its ticket
+  manager.shutdown();
+});
+
+test('CastManager refuses an open stream above the cast limit', async () => {
+  const { manager, clients } = managerFixture({ castable: async () => false });
+  await assert.rejects(() => manager.startFromPlayer('profile-1', { device: 'living', ticket: 'ticket-1' }), /limited to streams up to 1080p/);
+  assert.equal(clients.length, 0);
   manager.shutdown();
 });
 
