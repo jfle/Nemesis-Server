@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import type { AppEnv } from '../src/http/context.js';
 import { registerPlayerSource } from '../src/entries/player-source.js';
-import { streamSource } from '../src/entries/streams.js';
+import { streamSource, videoSettings } from '../src/entries/streams.js';
 
 test('paired players share the configured source without receiving its install link', async t => {
   const app = new Hono<AppEnv>();
@@ -42,4 +42,16 @@ test('paired players share the configured source without receiving its install l
     assert.equal(requested.at(-1), base + key);
     assert.doesNotMatch(await response.text(), /private/);
   }
+});
+
+test('transcodes to capped 8-bit video and lowers the cost of 4K sources', () => {
+  const hd = videoSettings({ width: 1920, height: 1080 });
+  assert.ok(hd.output.includes('fps=24,scale=min(1280\\,iw):-2:flags=fast_bilinear,format=yuv420p'));
+  assert.equal(hd.output[hd.output.indexOf('-maxrate') + 1], '4M');
+  assert.ok(!hd.input.includes('-skip_frame'));
+  const uhd = videoSettings({ width: 3840, height: 1600 });
+  assert.ok(uhd.output.some(x => x.includes('min(854\\,iw)') && x.includes('format=yuv420p')));
+  assert.equal(uhd.output[uhd.output.indexOf('-maxrate') + 1], '2M');
+  assert.ok(uhd.input.includes('-skip_frame'));
+  assert.deepEqual(videoSettings(), hd);
 });

@@ -36,9 +36,12 @@ async function request(raw:string,range?:string,depth=0):Promise<IncomingMessage
   const {address}=await lookup(u.hostname,{family:4});
   if(ipaddr.process(address).range()!=='unicast')throw Error();
   const r=await new Promise<IncomingMessage>((resolve,reject)=>{
+    let response:IncomingMessage|undefined;
     const req=get(u,{agent:false,family:4,lookup:(_h,_o,cb)=>cb(null,address,4),
-      headers:{'user-agent':'Mozilla/5.0 AtlasMedia/1.0',...(range?{range}:{})}},resolve);
-    req.setTimeout(18000,()=>req.destroy(Error()));req.on('error',reject);
+      headers:{'user-agent':'Mozilla/5.0 AtlasMedia/1.0',...(range?{range}:{})}},res=>{response=res;resolve(res)});
+    // A paused transcoder stops reading, so silence is expected then. Keep the source open and check again later.
+    req.setTimeout(18000,()=>{if(response?.isPaused())req.socket?.setTimeout(18000);else req.destroy(Error())});
+    req.on('error',reject);
   });
   if(r.headers.location&&[301,302,303,307,308].includes(r.statusCode!)){
     r.destroy();return request(new URL(r.headers.location,u).href,range,depth+1);
@@ -81,7 +84,7 @@ function probe(e:Entry){
   return e.probe??=(async()=>{
     const {stdout}=await run(process.env.FFPROBE||'ffprobe',['-v','error','-protocol_whitelist','tcp,http',
       '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg','-analyzeduration','3000000','-probesize','4000000',
-      '-show_entries','format=duration:stream=index,codec_type,codec_name:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
+      '-show_entries','format=duration:stream=index,codec_type,codec_name,width,height:stream_tags=language,title:stream_disposition=forced','-of','json',e.local],{timeout:30000});
     const result=JSON.parse(stdout);const duration=Number(result.format?.duration);
     if(!(duration>5&&duration<43200)||!result.streams.some((t:any)=>t.codec_type==='video'))throw Error();
     e.duration=duration;e.tracks=result.streams;
@@ -94,19 +97,40 @@ function playlist(d:number){
   for(let i=0;i*seconds<d;i++)s+='#EXTINF:'+Math.min(seconds,d-i*seconds).toFixed(3)+',\n'+i+'.ts\n';
   return s+'#EXT-X-ENDLIST\n';
 }
+/** Finished segments kept ready beyond the newest one requested (60 seconds). */
+const AHEAD=10;
+/** Watched segments kept, so a cast can start at the viewer's position after the browser has buffered past it. */
+const BEHIND=12;
+/**
+ * Transcode settings that stay faster than real time on a Raspberry Pi 5. Output is always 8-bit, because browsers and
+ * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. 4K sources get a smaller picture and
+ * cheaper decoding, since decoding alone takes most of the processor.
+ */
+export function videoSettings(track?:{width?:number,height?:number}){
+  const large=(track?.width||0)>2048||(track?.height||0)>1200;
+  const [width,crf,rate]=large?[854,24,2]:[1280,23,4];
+  return {
+    input:['-threads','4',...(large?['-skip_loop_filter','all','-skip_frame','noref']:[])],
+    output:['-vf','fps=24,scale=min('+width+'\\,iw):-2:flags=fast_bilinear,format=yuv420p','-c:v','libx264','-preset','ultrafast',
+      '-crf',String(crf),'-maxrate',rate+'M','-bufsize',rate*2+'M','-threads','4'],
+  };
+}
 async function segment(e:Entry,n:number){
   if(!e.duration||n*seconds>=e.duration)throw Error();
   const previous=e.latest??0;e.latest=n;e.lastSegment=Date.now();
-  if(!e.child||n<e.first!||n+3<previous||n>e.first!+3&&!existsSync(join(e.folder!,String(n-3)+'.ts'))){
+  const ready=!!e.folder&&existsSync(join(e.folder,n+'.ts'));
+  if(!ready&&(!e.child||n<e.first!||n+3<previous||n>e.first!+3&&!existsSync(join(e.folder!,String(n-3)+'.ts')))){
     const active=[...entries.values()].filter(x=>x.child&&x!==e);
     if(active.length>=2)throw Error();
     clear(e);
     const dir=mkdtempSync(join(tmpdir(),'nemesis-'));
     e.folder=dir;e.first=n;
     const english=e.tracks?.find(t=>t.codec_type==='audio'&&t.tags?.language==='eng');
+    const video=videoSettings(e.tracks?.find(t=>t.codec_type==='video'));
     const child=spawn(process.env.FFMPEG||'ffmpeg',['-nostdin','-v','error','-protocol_whitelist','tcp,http',
-      '-ss',String(n*seconds),'-threads','2','-i',e.local,'-map','0:v:0','-map',english?'0:'+english.index:'0:a:0?',
-      '-sn','-vf','scale=min(1280\\,iw):-2,fps=24','-c:v','libx264','-preset','ultrafast','-crf','22','-threads','3',
+      '-reconnect','1','-reconnect_streamed','1','-reconnect_delay_max','5',
+      '-ss',String(n*seconds),...video.input,'-i',e.local,'-map','0:v:0','-map',english?'0:'+english.index:'0:a:0?',
+      '-sn',...video.output,
       '-g','144','-keyint_min','144','-sc_threshold','0','-c:a','aac','-ac','2','-b:a','160k',
       '-output_ts_offset',String(n*seconds),'-f','hls','-hls_time','6','-start_number',String(n),'-hls_flags','temp_file',
       '-hls_segment_filename',join(dir,'%d.ts'),join(dir,'index.m3u8'),
@@ -118,8 +142,8 @@ async function segment(e:Entry,n:number){
       if(e.child!==child||child.exitCode!==null||child.signalCode){clearInterval(monitor);return}
       try{
         const files=readdirSync(dir).filter(x=>x.endsWith('.ts'));
-        for(const f of files)if(parseInt(f)<e.latest!-3)unlinkSync(join(dir,f));
-        const ahead=files.some(x=>parseInt(x)>e.latest!+4);
+        for(const f of files)if(parseInt(f)<e.latest!-BEHIND)unlinkSync(join(dir,f));
+        const ahead=files.some(x=>parseInt(x)>e.latest!+AHEAD);
         if(paused!==ahead&&process.platform!=='win32'){child.kill(ahead?'SIGSTOP':'SIGCONT');paused=ahead}
       }catch{clearInterval(monitor)}
     },500);monitor.unref();
