@@ -878,13 +878,16 @@ const APP_JS = String.raw`
       var r;try{r=await api('/auth/device/pending')}catch(e){return}
       host.replaceChildren.apply(host,((r&&r.devices)||[]).map(function(device){
         var label=(device.deviceName||'A device')+(device.platform?' ('+device.platform+')':'');
-        return el('div',{class:'banner toolbar'},el('span',{style:'flex:1',text:label+' wants to pair. Check that it shows the code '+device.userCode+'.'}),
-          el('button',{class:'btn primary small',type:'button',onclick:async function(){
+        return el('div',{class:'banner toolbar'},el('span',{style:'flex:1',text:label+' wants to pair with '+device.profileName+'’s library. Check that it shows the code '+device.userCode+'.'}),
+          approve('Approve',false),device.ownProfile?null:approve('Use my library',true));
+        function approve(text,own){
+          return el('button',{class:'btn small'+(own?'':' primary'),type:'button',onclick:async function(){
             host.dataset.busy='1';
-            try{await api('/auth/device/approve',{method:'POST',body:{userCode:device.userCode}});toast(label+' is paired.')}
+            try{var done=await api('/auth/device/approve',{method:'POST',body:{userCode:device.userCode,ownProfile:own}});toast(label+' is paired with '+done.profileName+'’s library.')}
             catch(e){toast(e.message,'error')}
             delete host.dataset.busy;tick();
-          }},'Approve'));
+          }},text);
+        }
       }));
     };
     tick();pairingTimer=setInterval(tick,5000);

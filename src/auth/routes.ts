@@ -97,7 +97,7 @@ export function registerAuthRoutes(app: App): void {
 
   app.get('/api/auth/device/pending', requireAuth(), async (c) => {
     const services = servicesOf(c);
-    return c.json({ devices: await services.auth.listPendingDeviceCodes() });
+    return c.json({ devices: await services.auth.listPendingDeviceCodes(authOf(c)) });
   });
 
   app.post('/api/auth/device/approve', requireAuth(), async (c) => {
@@ -106,6 +106,7 @@ export function registerAuthRoutes(app: App): void {
     const approved = await services.auth.approveDeviceCode(
       authOf(c),
       requiredString(body, 'userCode', { maxLength: 16 }),
+      { ownProfile: body.ownProfile === true },
     );
     return c.json(approved);
   });

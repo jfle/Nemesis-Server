@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.0
+
+Every Home Assistant user now has a library and watch history of their own, which start empty. One profile is the master: TVs and tablets are linked to it by default, whoever approves them, and the person approving can choose their own library instead. On existing servers the master is the profile your TVs already use. The first Home Assistant account to open AtlasMedia used to be given the existing library even if it belonged to someone else; if so, it leaves that library and gets its own. A browser shared by two Home Assistant users no longer stays signed in as the previous one.
+
+The browser player can use 4K streams again, after the 1080p ones. Casting uses streams up to 1080p: casting a larger stream from the player switches to a 1080p one first, or says that none was found.
+
 ## 1.23.0
 
 The browser player now uses only streams up to 1080p, and shows them at up to 1080p instead of 1280 pixels wide. If a title has only larger streams, the player says so, and "Instant only" no longer lists it. On a Raspberry Pi 5, HEVC video is decoded by the Pi's video hardware, which leaves more of the processor free. 4K streams, now used only when casting a title directly, play at 1280 pixels wide instead of 854 and without skipped frames. If the hardware decoder is missing or fails, the server uses software decoding. The add-on asks for access to the video hardware for this. The descriptions of the add-on settings show again; a formatting error had hidden them.

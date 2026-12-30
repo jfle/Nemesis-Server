@@ -27,6 +27,12 @@ export function requireAuth(): MiddlewareHandler<AppEnv> {
     const token = header.slice(7).trim();
     if (!token) throw unauthorized('Missing bearer token');
     const auth = await c.get('services').auth.authenticate(token);
+    // Browsers keep their session, so a shared one may still hold the previous
+    // Home Assistant user's. Refuse it: the page then signs in as this user.
+    const ingressUser = c.get('ingressUser');
+    if (ingressUser && auth.subject.startsWith('ha:') && auth.subject !== `ha:${ingressUser.id.trim()}`) {
+      throw unauthorized('This session belongs to another Home Assistant user', { code: 'other_user' });
+    }
     c.set('auth', auth);
     await next();
   };

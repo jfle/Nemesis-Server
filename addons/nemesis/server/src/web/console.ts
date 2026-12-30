@@ -860,15 +860,17 @@ const CONSOLE_JS = `
     host.replaceChildren.apply(host, devices.map(function (device) {
       var label = (device.deviceName || 'A device') + (device.platform ? ' (' + device.platform + ')' : '');
       return el('div', { class: 'banner', style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
-        el('span', { style: 'flex:1;min-width:200px', text: label + ' wants to pair. Check that it shows the code ' + device.userCode + '.' }),
-        el('button', {
-          class: 'btn small primary', type: 'button', onclick: async function (event) {
+        el('span', { style: 'flex:1;min-width:200px', text: label + ' wants to pair with ' + device.profileName + '’s library. Check that it shows the code ' + device.userCode + '.' }),
+        approve('Approve', false), device.ownProfile ? null : approve('Use my library', true));
+      function approve(text, own) {
+        return el('button', {
+          class: 'btn small' + (own ? '' : ' primary'), type: 'button', onclick: async function (event) {
             var button = event.currentTarget;
             button.disabled = true;
             host.dataset.busy = '1';
             try {
-              await api('/auth/device/approve', { method: 'POST', body: { userCode: device.userCode } });
-              toast(label + ' is paired.', 'ok');
+              var done = await api('/auth/device/approve', { method: 'POST', body: { userCode: device.userCode, ownProfile: own } });
+              toast(label + ' is paired with ' + done.profileName + '’s library.', 'ok');
             } catch (error) {
               toast(error && error.message ? error.message : 'Could not approve this device.', 'error');
             } finally {
@@ -876,7 +878,8 @@ const CONSOLE_JS = `
               refreshPendingPairings();
             }
           }
-        }, 'Approve'));
+        }, text);
+      }
     }));
   }
 
@@ -2269,7 +2272,7 @@ const CONSOLE_JS = `
           el('div', { class: 'list-items' }, state.profiles.map(function (profile) {
             return el('div', { class: 'list-item profile-item' },
               el('div', { class: 'grow' },
-                el('div', { class: 'name', text: profile.name + (profile.isDefault ? ' · default' : '') }),
+                el('div', { class: 'name', text: profile.name + (profile.isDefault ? ' · default' : '') + (profile.isMaster ? ' · master (TVs and tablets)' : '') }),
                 el('div', { class: 'note mono', text: profile.id })),
               el('div', { class: 'profile-actions' },
               el('button', {

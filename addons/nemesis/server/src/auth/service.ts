@@ -11,11 +11,22 @@ import type { AuthContext, Profile, ProfileRole, SessionInfo } from '../types.js
 /** The development account every profile belonged to before Home Assistant sign-in. */
 const LEGACY_LOCAL_SUBJECT = 'local-user';
 
+/**
+ * Account of players linked to the master profile by someone who does not
+ * belong to it. It is a plain member, so approving a player never hands out
+ * owner rights over the master profile.
+ */
+export const SHARED_PLAYERS_SUBJECT = 'players';
+
+/** Platforms that are linked to the master profile by default. */
+const PLAYER_PLATFORMS = new Set(['android', 'androidtv']);
+
 interface ProfileRow {
   id: string;
   name: string;
   avatar: string | null;
   is_default: number;
+  is_master: number;
   created_at: string;
   updated_at: string;
 }
@@ -314,8 +325,9 @@ export class AuthService {
     const isDefault = input.makeDefault ? 1 : 0;
 
     await this.db.execute(
-      `INSERT INTO profiles (id, name, avatar, is_default, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      // The first profile on a server is the master.
+      `INSERT INTO profiles (id, name, avatar, is_default, is_master, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM profiles), ?, ?)`,
       [id, name, input.avatar ?? null, isDefault, now, now],
     );
     await this.db.execute(
@@ -821,23 +833,60 @@ export class AuthService {
   }
 
   /** Devices waiting for approval right now, newest first, so a signed-in user can approve without typing the code. */
-  async listPendingDeviceCodes(): Promise<
-    { userCode: string; deviceName: string | null; platform: string | null; createdAt: string; expiresAt: string }[]
+  async listPendingDeviceCodes(auth: AuthContext): Promise<
+    {
+      userCode: string; deviceName: string | null; platform: string | null; createdAt: string; expiresAt: string;
+      /** Profile the device is linked to unless the approver picks their own. */
+      profileName: string; ownProfile: boolean;
+    }[]
   > {
     const rows = await this.db.query<DeviceCodeRow>(
       `SELECT * FROM device_codes WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 10`,
       [this.nowString()],
     );
-    return rows.map((row) => ({
-      userCode: formatUserCode(row.user_code),
-      deviceName: row.device_name,
-      platform: row.platform,
-      createdAt: row.created_at,
-      expiresAt: row.expires_at,
+    return Promise.all(rows.map(async (row) => {
+      const target = await this.pairingTarget(auth, row.platform);
+      return {
+        userCode: formatUserCode(row.user_code),
+        deviceName: row.device_name,
+        platform: row.platform,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        profileName: target.profile.name,
+        ownProfile: target.profile.id === auth.profileId,
+      };
     }));
   }
 
-  async approveDeviceCode(auth: AuthContext, userCode: string): Promise<{ userCode: string; profileId: string }> {
+  /**
+   * TVs and tablets go to the master profile, whoever approves them; browsers
+   * go to the approver's own profile. Only Home Assistant users may link a
+   * player to a master profile they do not belong to.
+   */
+  private async pairingTarget(
+    auth: AuthContext,
+    platform: string | null,
+    own = false,
+  ): Promise<{ profile: Profile; subject: string }> {
+    const master = own || !PLAYER_PLATFORMS.has(platform ?? '')
+      ? null
+      : await this.db.queryOne<ProfileRow>('SELECT * FROM profiles WHERE is_master = 1');
+    if (master && master.id !== auth.profileId) {
+      const member = await this.db.queryOne<MembershipRow>(
+        'SELECT * FROM profile_members WHERE profile_id = ? AND subject = ?',
+        [master.id, auth.subject],
+      );
+      if (member) return { profile: toProfile(master), subject: auth.subject };
+      if (auth.subject.startsWith('ha:')) return { profile: toProfile(master), subject: SHARED_PLAYERS_SUBJECT };
+    }
+    return { profile: await this.getProfile(auth.profileId), subject: auth.subject };
+  }
+
+  async approveDeviceCode(
+    auth: AuthContext,
+    userCode: string,
+    options: { ownProfile?: boolean } = {},
+  ): Promise<{ userCode: string; profileId: string; profileName: string }> {
     const normalized = normalizeUserCode(userCode);
     if (normalized.length < 6) throw badRequest('userCode is invalid');
 
@@ -846,15 +895,24 @@ export class AuthService {
     if (isPast(row.expires_at, this.nowString())) throw gone('Pairing code expired');
     if (row.status !== 'pending') throw conflict(`Pairing code is already ${row.status}`);
 
+    const { profile, subject } = await this.pairingTarget(auth, row.platform, options.ownProfile);
+    if (subject === SHARED_PLAYERS_SUBJECT) {
+      await this.db.execute(
+        `INSERT OR IGNORE INTO profile_members (profile_id, subject, email, role, created_at, last_used_at)
+         VALUES (?, ?, NULL, 'member', ?, NULL)`,
+        [profile.id, subject, this.nowString()],
+      );
+    }
+
     const changed = await this.db.execute(
       `UPDATE device_codes
           SET status = 'approved', subject = ?, email = ?, profile_id = ?, approved_at = ?
         WHERE device_code = ? AND status = 'pending'`,
-      [auth.subject, auth.email, auth.profileId, this.nowString(), row.device_code],
+      [subject, subject === auth.subject ? auth.email : null, profile.id, this.nowString(), row.device_code],
     );
     if (changed === 0) throw conflict('Pairing code was already used');
 
-    return { userCode: formatUserCode(normalized), profileId: auth.profileId };
+    return { userCode: formatUserCode(normalized), profileId: profile.id, profileName: profile.name };
   }
 
   /**
@@ -949,6 +1007,7 @@ function toProfile(row: ProfileRow): Profile {
     name: row.name,
     avatar: row.avatar,
     isDefault: row.is_default === 1,
+    isMaster: row.is_master === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

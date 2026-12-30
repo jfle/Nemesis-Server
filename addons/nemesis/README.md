@@ -66,8 +66,10 @@ Defaults on first start: port `8787`, database at
   you in automatically as your Home Assistant user — Supervisor has
   already authenticated you and forwards your identity in trusted
   headers (only accepted from the Supervisor proxy at `172.30.32.2`).
-  First ingress sign-in provisions your AtlasMedia account and default
-  profile. The panel is visible to all HA users (`panel_admin: false`);
+  First ingress sign-in creates a profile of your own with an empty
+  library and watch history. The first profile on the server is the
+  master: TVs and tablets are linked to it by default, whoever approves
+  them, unless the approver chooses their own library. The panel is visible to all HA users (`panel_admin: false`);
   AtlasMedia owner/member roles still gate sensitive actions. Direct-port
   access keeps the normal dev/token sign-in.
 

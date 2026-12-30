@@ -336,11 +336,13 @@ const DEVICE_JS = `
     });
     codeInput.value = state.code;
 
+    var own = el('input', { type: 'checkbox', name: 'own' });
     var form = el('form', null,
       el('div', { class: 'field' },
         el('label', { text: 'Pairing code from your TV' }),
         codeInput,
         el('span', { class: 'hint', text: '8 characters shown on the TV screen, e.g. ABCD-1234.' })),
+      profile.isMaster ? null : el('label', { style: 'display:flex;gap:8px;align-items:center;margin-bottom:14px' }, own, 'Use my own library instead of the shared one'),
       el('button', { class: 'btn primary', type: 'submit' }, 'Approve this device'));
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
@@ -350,7 +352,7 @@ const DEVICE_JS = `
       button.disabled = true;
       button.textContent = 'Approving…';
       try {
-        var result = await api('/auth/device/approve', { method: 'POST', body: { userCode: code } });
+        var result = await api('/auth/device/approve', { method: 'POST', body: { userCode: code, ownProfile: own.checked } });
         renderSuccess(result);
       } catch (error) {
         showError(errors, error.message);
@@ -370,7 +372,7 @@ const DEVICE_JS = `
 
     app.replaceChildren(pageShell(
       'Approve device pairing',
-      'Check that this code matches your TV, then approve. The TV signs in to your profile below.',
+      'Check that this code matches your TV, then approve. TVs and tablets use the household’s master library unless you choose your own.',
       [who, errors, form, el('div', { class: 'signout-row' }, signOutButton)]));
   }
 
@@ -383,7 +385,7 @@ const DEVICE_JS = `
           'Code ',
           el('span', { class: 'success-code', text: result.userCode || '' }),
           ' approved for ',
-          el('strong', { text: profile.name || 'your profile' }),
+          el('strong', { text: result.profileName || profile.name || 'your profile' }),
           '.'),
         el('p', { class: 'muted', text: 'Return to your TV — it will continue automatically.' }),
         el('p', null, el('a', { href: API_PREFIX + '/' }, 'Open the AtlasMedia console')))

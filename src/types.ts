@@ -24,6 +24,8 @@ export interface Profile {
   name: string;
   avatar: string | null;
   isDefault: boolean;
+  /** TVs and tablets are linked to this profile by default. At most one per server. */
+  isMaster: boolean;
   createdAt: string;
   updatedAt: string;
 }
