@@ -12,6 +12,11 @@ mkdir -p /build/src && cd /build/src
 git init -q .
 git fetch -q --depth 1 https://github.com/jc-kynesim/rpi-ffmpeg.git "$COMMIT"
 git checkout -q FETCH_HEAD
+# Decode into ordinary cached memory. Without this the decoder needs a Raspberry Pi OS udev link (vidbuf_cached) or the
+# small CMA area, and otherwise falls back to uncached buffers that are slow to read. The Pi 5 decoder has an IOMMU.
+sed -i 's#^        "/dev/dma_heap/vidbuf_cached",$#&\n        "/dev/dma_heap/system",#' libavcodec/v4l2_req_dmabufs.c
+git diff --stat
+[ "$(grep -c '"/dev/dma_heap/system"' libavcodec/v4l2_req_dmabufs.c)" = 1 ]
 ./configure --prefix=/build/install --extra-version=atlasmedia-rpi \
   --arch=arm64 --extra-cflags='-mcpu=cortex-a76' --enable-gpl --enable-version3 \
   --disable-autodetect --disable-doc --disable-ffplay --disable-debug --disable-shared --enable-static \
@@ -31,7 +36,7 @@ ldd $D/ffmpeg | awk '$3 ~ /^\// && $1 !~ /musl/ {print $3}' | sort -u | while re
 patchelf --set-rpath '$ORIGIN/lib' $D/ffmpeg
 for l in $D/lib/*; do chmod u+w "$l"; patchelf --set-rpath '$ORIGIN' "$l"; done
 cp COPYING.GPLv3 $D/
-printf 'ffmpeg: https://github.com/jc-kynesim/rpi-ffmpeg commit %s\nBuild script: tools/ffmpeg-rpi/build.sh in https://github.com/jfle/Nemesis-Server\nBundled libraries: Alpine %s packages\n' \
+printf 'ffmpeg: https://github.com/jc-kynesim/rpi-ffmpeg commit %s, with the one-line change in the build script\nBuild script: tools/ffmpeg-rpi/build.sh in https://github.com/jfle/Nemesis-Server\nBundled libraries: Alpine %s packages\n' \
   "$COMMIT" "$(cat /etc/alpine-release)" > $D/SOURCE.txt
 apk list -I 2>/dev/null | grep -E '^(x264-libs|libdrm|eudev-libs|zlib|musl)-' >> $D/SOURCE.txt
 mkdir -p "$OUT"
