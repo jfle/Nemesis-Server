@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.1
+
+The add-on now talks to Home Assistant's Supervisor over its own private socket instead of the network address that a future Home Assistant version removes, so the "called the Supervisor API over TCP" warning no longer appears. Older Supervisor versions keep working as before.
+
 ## 1.22.0
 
 The browser player has a Search page for finding any movie or series by title. Browser playback and casting are smoother: video is always converted to 8-bit with a bitrate limit, 4K sources use a smaller picture that the server can convert in real time, and up to a minute is buffered ahead. The browser stops buffering while a TV is casting the same stream, and dropped source connections are resumed. Choosing a series now shows its episode list, which was missing. Opening the Library page directly no longer returns to the sign-in screen. Pressing Back during a video closes only the player, closing an episode returns to its episode list, and Continue watching updates when a video closes.

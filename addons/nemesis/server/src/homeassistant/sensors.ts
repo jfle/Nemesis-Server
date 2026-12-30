@@ -1,3 +1,5 @@
+import { supervisorRequest, supervisorRoute } from './supervisor.js';
+
 // One fixed, read-only template per refresh. No client-supplied template or entity IDs.
 const template = `{% set ns = namespace(rows=[]) %}
 {% for id in integration_entities('nemesis_player') | select('match','^(binary_)?sensor[.]') %}
@@ -25,17 +27,9 @@ export function parseSensors(rows: unknown): Inventory {
 
 let cache: {until:number; request:Promise<Inventory>} | undefined;
 export async function readSensors(): Promise<Inventory> {
-  const token=process.env.SUPERVISOR_TOKEN;
-  if (!token || !process.env.NEMESIS_HA_SOCKET) return new Map();
+  if (!supervisorRoute() || !process.env.NEMESIS_HA_SOCKET) return new Map();
   if (!cache || cache.until<Date.now()) {
-    const request = fetch('http://supervisor/core/api/template',{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(3000),
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({template})
-    }).then(async response=>{
-      if(!response.ok) throw Error('Home Assistant unavailable');
-      return parseSensors(await response.json());
-    });
+    const request = supervisorRequest('/core/api/template',{template}).then(parseSensors);
     cache={until:Date.now()+3500,request};
   }
   return cache.request;

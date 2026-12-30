@@ -1,5 +1,5 @@
 name: AtlasMedia Server
-version: "1.22.0"
+version: "1.22.1"
 slug: nemesis
 url: https://github.com/jfle/Nemesis-Server
 description: Profile, library, viewing-history and ratings server for the AtlasMedia player, with a browser player in the Home Assistant sidebar.
@@ -33,6 +33,9 @@ hassio_api: true
 # and reads the Home Assistant Cloud (Nabu Casa) remote address (websocket
 # cloud/status) so nabu_casa_url can stay empty.
 homeassistant_api: true
+# Supervisor is called over the add-on's own socket, so it needs no network token.
+# Older Supervisor versions ignore this and the add-on uses their token.
+supervisor_api_tcp: false
 options:
   tmdb_read_token: ""
   aiostreams_url: ""

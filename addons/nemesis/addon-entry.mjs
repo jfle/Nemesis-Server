@@ -10,6 +10,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { cloudRemoteOrigin, supervisorGet } from './dist/homeassistant/supervisor.js';
 
 /** Container port of the remote-access HTTPS listener (mapped in config.yaml). */
 const REMOTE_CONTAINER_PORT = '8788';
@@ -78,98 +79,6 @@ function setFromOption(envName, optionValue) {
   if (typeof optionValue === 'string' && optionValue.trim() !== '') {
     setIfUnset(envName, optionValue);
   }
-}
-
-/**
- * GET a Supervisor API path with the add-on's token, falling back to the
- * local Supervisor Unix socket. Returns the `data` object or null.
- */
-async function supervisorGet(path) {
-  const token = process.env.SUPERVISOR_TOKEN;
-  if (token) {
-    try {
-      const response = await fetch(`http://supervisor${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(3000),
-      });
-      if (response.ok) {
-        const body = await response.json();
-        if (body?.data && typeof body.data === 'object') return body.data;
-      }
-    } catch {
-      // Fall through to the socket attempt.
-    }
-  }
-  try {
-    const { request } = await import('node:http');
-    return await new Promise((resolve) => {
-      const req = request(
-        { socketPath: '/run/supervisor/api/supervisor.sock', path, method: 'GET', timeout: 3000 },
-        (res) => {
-          let data = '';
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => { data += chunk; });
-          res.on('end', () => {
-            try {
-              const parsed = JSON.parse(data);
-              resolve(parsed?.data && typeof parsed.data === 'object' ? parsed.data : null);
-            } catch {
-              resolve(null);
-            }
-          });
-        },
-      );
-      req.on('error', () => resolve(null));
-      req.on('timeout', () => {
-        req.destroy();
-        resolve(null);
-      });
-      req.end();
-    });
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The Home Assistant Cloud (Nabu Casa) remote UI address, asked from Home
- * Assistant itself (websocket command cloud/status through the Supervisor
- * proxy; needs homeassistant_api). Null when Cloud is not signed in or
- * remote access is off. Nothing is logged: the address is the user's.
- */
-async function cloudRemoteOrigin() {
-  const token = process.env.SUPERVISOR_TOKEN;
-  if (!token || typeof WebSocket !== 'function') return null;
-  return await new Promise((resolve) => {
-    let ws;
-    const finish = (value) => {
-      clearTimeout(timer);
-      try { ws?.close(); } catch { /* already closed */ }
-      resolve(value);
-    };
-    const timer = setTimeout(() => finish(null), 5000);
-    try {
-      ws = new WebSocket('ws://supervisor/core/websocket');
-    } catch {
-      finish(null);
-      return;
-    }
-    ws.onerror = () => finish(null);
-    ws.onclose = () => finish(null);
-    ws.onmessage = (event) => {
-      let msg;
-      try { msg = JSON.parse(String(event.data)); } catch { finish(null); return; }
-      if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
-      else if (msg.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'cloud/status' }));
-      else if (msg.type === 'auth_invalid') finish(null);
-      else if (msg.type === 'result' && msg.id === 1) {
-        const r = msg.success ? msg.result : null;
-        const domain = typeof r?.remote_domain === 'string' ? r.remote_domain.trim() : '';
-        const on = r?.logged_in === true && r?.remote_enabled !== false;
-        finish(on && /^[a-z0-9.-]+\.ui\.nabu\.casa$/i.test(domain) ? `https://${domain}` : null);
-      }
-    };
-  });
 }
 
 /** The host's primary IPv4 address on the home network, from Supervisor. */
