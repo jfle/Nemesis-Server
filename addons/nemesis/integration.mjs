@@ -47,15 +47,10 @@ export function installIntegration({ source = SOURCE, configDir = '/homeassistan
 }
 
 async function notify(message) {
-  const token = process.env.SUPERVISOR_TOKEN;
-  if (!token) return;
   try {
-    await fetch('http://supervisor/core/api/services/persistent_notification/create', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notification_id: 'nemesis_integration', title: 'AtlasMedia Player', message }),
-      signal: AbortSignal.timeout(5000),
-    });
+    const { supervisorRequest } = await import('./dist/homeassistant/supervisor.js');
+    await supervisorRequest('/core/api/services/persistent_notification/create',
+      { notification_id: 'nemesis_integration', title: 'AtlasMedia Player', message }, 5000);
   } catch {
     // The log line below still says it.
   }

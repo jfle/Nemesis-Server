@@ -133,11 +133,22 @@ test('web player is rebranded as AtlasMedia with its own logo and glass overlays
   assert.ok(html.includes('.cast-remote-backdrop') === false); // remote uses its own glass class
   assert.ok(html.includes('.modal-backdrop{') && html.includes('backdrop-filter:blur(22px)'));
   assert.ok(html.includes('.cast-remote-shell{') && html.includes('backdrop-filter:blur(24px)'));
-  assert.ok(html.includes("[['home','Home'],['discover','Discover'],['library','Library'],['history','History']]"));
+  assert.ok(html.includes("[['home','Home'],['discover','Discover'],['search','Search'],['library','Library'],['history','History']]"));
   assert.ok(html.includes("href:PREFIX+'/console'"));
   assert.ok(html.includes("text:'System'"));
   assert.ok(html.includes('function viewDiscover('));
-  assert.ok(html.includes('function viewLibrary('));
+  // render() calls .catch on every view, so each one must be async.
+  for (const view of ['Home', 'Discover', 'Search', 'Library', 'History']) assert.ok(html.includes(`async function view${view}(root){`), view);
+  assert.ok(html.includes("var VIEWS=['home','discover','search','library','history'];"));
+  assert.ok(html.includes("api('/metadata/search?query='"));
+  // The episode list belongs inside the modal content, not in openModal's options argument.
+  assert.match(html, /'Choose an episode to play and cast'\),\s*el\('div',\{class:'modal-body'\},body\)\),\{dismissible:true\}\);/);
+  // Browser buffering pauses while the TV uses the same transcoder.
+  assert.ok(html.includes('engine?.stopLoad?.();') && html.includes('maxBufferLength:60'));
+  // Back closes only the player, an episode returns to its list, and Continue watching reloads once progress is saved.
+  assert.ok(html.includes("window.history.pushState({player:true},'')") && html.includes("window.addEventListener('popstate',back)"));
+  assert.ok(html.includes('openSeriesPicker(item,{season:season,episode:episode,saved:saved})'));
+  assert.ok(html.includes("window.addEventListener('atlasmedia:played',function(){refreshContinue()})"));
   assert.ok(html.includes('async function viewHistory('));
   assert.ok(html.includes("AtlasMedia · Library"));
   assert.ok(html.includes("Vista") === false);

@@ -283,7 +283,7 @@ const APP_JS = String.raw`
     return el('div',{class:'modal-head'},el('div',{style:'flex:1;min-width:0'},el('h2',{text:title}),el('div',{class:'meta',text:subtitle||''})),
       el('button',{class:'btn ghost small modal-close',type:'button',onclick:closeModal},'Close'));
   }
-  var VIEWS=['home','discover','library','history'];
+  var VIEWS=['home','discover','search','library','history'];
   function viewFromLocation(){
     var hash=(location.hash||'').replace(/^#\/?/,'').split('/')[0];
     if(VIEWS.indexOf(hash)>=0)return hash;
@@ -328,10 +328,10 @@ const APP_JS = String.raw`
     var key=type+':'+id;
     return detailCache[key]||(detailCache[key]=api('/metadata/'+type+'/'+encodeURIComponent(id)).then(function(r){return r.details}).catch(function(e){delete detailCache[key];throw e}));
   }
-  function play(entry,season,episode){
+  function play(entry,season,episode,onClose){
     var idx=state.index&&state.index.byKey[entry.mediaType+':'+entry.tmdbId];
     var item={id:idx?idx.id:'discover-'+entry.mediaType+'-'+entry.tmdbId,mediaType:entry.mediaType,tmdbId:String(entry.tmdbId),title:entry.title+(season!=null&&entry.mediaType==='series'?' · S'+season+' E'+episode:'')};
-    playMedia(item,season==null?undefined:season,episode==null?undefined:episode);
+    playMedia(item,season==null?undefined:season,episode==null?undefined:episode,onClose);
   }
   function tile(entry,opts){
     opts=opts||{};
@@ -343,19 +343,21 @@ const APP_JS = String.raw`
       el('div',{class:'sub',text:opts.sub!==undefined?opts.sub:[entry.year,entry.mediaType==='series'?'Series':'Movie',entry.voteAverage?'★ '+entry.voteAverage.toFixed(1):''].filter(Boolean).join(' · ')}),
       opts.why?el('div',{class:'why',text:opts.why}):null);
   }
-  async function openSeriesPicker(item){
+  // from: the episode whose player just closed, so the list reopens at it with its new progress.
+  async function openSeriesPicker(item,from){
     var body=el('div',{class:'status',text:'Loading episodes…'});
-    openModal(el('div',null,modalHeader(item.title,'Choose an episode to play and cast')),
-      el('div',{class:'modal-body'},body),{dismissible:true});
+    openModal(el('div',null,modalHeader(item.title,'Choose an episode to play and cast'),
+      el('div',{class:'modal-body'},body)),{dismissible:true});
     try{
-      var results=await Promise.all([details('series',item.tmdbId),api('/history/series/'+encodeURIComponent(item.tmdbId)).catch(function(){return null})]);
+      var results=await Promise.all([details('series',item.tmdbId),Promise.resolve(from&&from.saved).then(function(){return api('/history/series/'+encodeURIComponent(item.tmdbId))}).catch(function(){return null})]);
+      if(!body.isConnected)return;
       var d=results[0],h=results[1];
       var targets=(h&&h.targets)||[];
       var latest=targets.slice().sort(function(a,b){return String(b.lastWatchedAt).localeCompare(String(a.lastWatchedAt))})[0];
       var seasons=(d.seasons||[]).filter(function(s){return s.seasonNumber>0||(d.seasons||[]).length===1});
       if(!seasons.length){body.textContent='No episodes found.';return}
       var pick=el('select',{'aria-label':'Season'},seasons.map(function(s){return el('option',{value:s.seasonNumber,text:s.name||'Season '+s.seasonNumber})}));
-      pick.value=String(latest&&latest.season!=null?latest.season:seasons[0].seasonNumber);
+      pick.value=String(from?from.season:latest&&latest.season!=null?latest.season:seasons[0].seasonNumber);
       if(!pick.value)pick.value=String(seasons[0].seasonNumber);
       var list=el('div',{class:'episodes'});
       async function loadSeason(){
@@ -366,7 +368,10 @@ const APP_JS = String.raw`
           list.replaceChildren.apply(list,s.episodes.map(function(e){
             var t=targets.filter(function(x){return x.season===+pick.value&&x.episode===e.episodeNumber})[0];
             var aired=!e.airDate||e.airDate<=today;
-            return el('button',{class:'ep',type:'button',disabled:!aired,onclick:function(){closeModal();play(item,+pick.value,e.episodeNumber)}},
+            return el('button',{class:'ep',type:'button',disabled:!aired,onclick:function(){
+              var season=+pick.value,episode=e.episodeNumber;
+              closeModal();play(item,season,episode,function(saved){openSeriesPicker(item,{season:season,episode:episode,saved:saved})});
+            }},
               el('div',{class:'still'},e.still?el('img',{src:e.still,alt:'',loading:'lazy'}):null,
                 t&&!t.watched&&t.progress?el('div',{class:'prog'},el('i',{style:'width:'+Math.round(t.progress*100)+'%'})):null),
               el('div',{style:'min-width:0'},el('div',{class:'t',text:e.episodeNumber+'. '+(e.name||'Episode '+e.episodeNumber)}),
@@ -374,6 +379,9 @@ const APP_JS = String.raw`
                 el('div',{class:'d',text:e.overview||''})),
               t&&t.watched?el('span',{class:'w',text:'✓ Watched'}):null);
           }));
+          var at=from?s.episodes.findIndex(function(e){return e.episodeNumber===from.episode}):-1;
+          from=null;
+          if(at>=0)list.children[at].focus();
         }catch(err){list.replaceChildren(el('div',{class:'status',text:err.message}))}
       }
       pick.onchange=loadSeason;
@@ -381,11 +389,18 @@ const APP_JS = String.raw`
       loadSeason();
     }catch(err){body.textContent=err.message}
   }
+  var refreshContinue=function(){};
+  window.addEventListener('atlasmedia:played',function(){refreshContinue()});
   function episodeSection(){
     var holder=el('div',{class:'row'},el('div',{class:'status',text:'Loading…'}));
     var section=el('section',{class:'section'},holder);
-    api('/history/continue-watching?limit=16').then(async function(r){
-      if(!holder.isConnected)return;
+    var shown=null,request=0;
+    // Runs when Home opens and after a player closes. The old row stays until new data is ready.
+    async function load(){
+      var id=++request;
+      var r=await api('/history/continue-watching?limit=16');
+      var key=JSON.stringify(r.items);
+      if(!section.isConnected||id!==request||key===shown)return;
       var nodes=await Promise.all(r.items.map(async function(h){
         var d=await details(h.mediaType,h.tmdbId).catch(function(){return null});
         if(!d)return null;
@@ -393,11 +408,17 @@ const APP_JS = String.raw`
         var left=h.durationSeconds&&h.playheadSeconds?' · '+Math.max(1,Math.round((h.durationSeconds-h.playheadSeconds)/60))+' min left':'';
         return tile(d,{wide:true,progress:h.progress,sub:label+left,onclick:function(){play(d,h.season,h.episode)}});
       }));
+      if(!section.isConnected||id!==request)return;
       var visible=nodes.filter(Boolean);
-      if(!visible.length){section.remove();return}
-      section.replaceChildren(el('div',{class:'section-head'},el('div',null,el('h2',{class:'row-title',text:'Continue watching'}),el('div',{class:'meta',text:'Resume on this device, then press Cast to send it to your TV.'}))),holder);
+      shown=key;section.hidden=!visible.length;
+      if(!visible.length)return;
+      var left=holder.scrollLeft;
+      if(section.children.length===1)section.prepend(el('div',{class:'section-head'},el('div',null,el('h2',{class:'row-title',text:'Continue watching'}),el('div',{class:'meta',text:'Resume on this device, then press Cast to send it to your TV.'}))));
       holder.replaceChildren.apply(holder,visible);
-    }).catch(function(){section.remove()});
+      holder.scrollLeft=left;
+    }
+    refreshContinue=function(){load().catch(function(){if(shown===null)section.hidden=true})};
+    refreshContinue();
     return section;
   }
   function pageIntro(eyebrow,title,lead,extra){
@@ -425,7 +446,54 @@ const APP_JS = String.raw`
     var hours=Math.floor(value/60),rest=Math.round(value%60);
     return hours+'h'+(rest?' '+rest+'m':'');
   }
-  function viewLibrary(root){
+  // Kept while the page is open, so returning to Search shows the last results.
+  var SEARCH={query:'',type:'multi',results:null,key:''};
+  async function viewSearch(root){
+    var seq=0,timer;
+    var grid=el('div',{class:'grid'});
+    var status=el('div',{class:'status',role:'status'});
+    var query=el('input',{type:'search',class:'searchbox',maxlength:200,placeholder:'Search movies and series','aria-label':'Search movies and series',enterkeyhint:'search',autocomplete:'off'});
+    var type=el('select',{'aria-label':'Media type'},[['multi','All'],['movie','Movies'],['series','Series']].map(function(o){return el('option',{value:o[0],text:o[1]})}));
+    query.value=SEARCH.query;type.value=SEARCH.type;
+    function draw(){
+      var found=SEARCH.results||[];
+      grid.replaceChildren.apply(grid,found.map(function(i){
+        var saved=state.index&&state.index.byKey[i.mediaType+':'+i.tmdbId];
+        return tile(i,{badge:saved?'In library':'',onclick:function(){if(i.mediaType==='series')openSeriesPicker(i);else play(i)}});
+      }));
+      status.textContent=!SEARCH.results?'Type a title to search.':
+        found.length?found.length+(found.length===1?' title':' titles')+' · tap a movie to play, or a series to pick an episode':'No titles found.';
+    }
+    async function run(){
+      clearTimeout(timer);
+      var text=query.value.trim(),kind=type.value,key=kind+':'+text.toLowerCase();
+      SEARCH.query=query.value;SEARCH.type=kind;
+      if(text&&key===SEARCH.key&&SEARCH.results){seq++;draw();return}
+      var my=++seq;
+      SEARCH.results=null;SEARCH.key='';
+      if(!text){draw();return}
+      status.textContent='Searching…';
+      try{
+        var r=await api('/metadata/search?query='+encodeURIComponent(text)+'&type='+kind);
+        if(my!==seq||!root.isConnected)return;
+        SEARCH.results=r.results;SEARCH.key=key;draw();
+      }catch(e){
+        if(my!==seq)return;
+        grid.replaceChildren();status.textContent='Search failed. '+e.message;
+      }
+    }
+    query.oninput=function(){clearTimeout(timer);seq++;timer=setTimeout(run,350)};
+    query.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();run()}};
+    type.onchange=run;
+    root.replaceChildren(el('div',{class:'page'},el('div',{id:'pairing-banner'}),
+      pageIntro('AtlasMedia · Search','Find something to watch','Search every movie and series by title, then play it here or cast it.',el('div',{class:'toolbar'},query,type)),
+      grid,status,footnote()));
+    run();
+    query.focus({preventScroll:true});
+    watchPairing();
+    libraryIndex().then(function(){if(root.isConnected&&SEARCH.results)draw()}).catch(function(){});
+  }
+  async function viewLibrary(root){
     var p=el('div',{class:'page'});
     p.append(el('div',{id:'pairing-banner'}));
     var grid=el('div',{class:'grid'});
@@ -824,7 +892,7 @@ const APP_JS = String.raw`
 
   function shell(){
     var menu=el('nav',{class:'menu','aria-label':'Player pages'},
-      [['home','Home'],['discover','Discover'],['library','Library'],['history','History']].map(function(item){
+      [['home','Home'],['discover','Discover'],['search','Search'],['library','Library'],['history','History']].map(function(item){
         return el('a',{class:'menu-link',href:'#/'+item[0],'data-view':item[0],text:item[1]});
       }),
       el('a',{class:'menu-link system',href:PREFIX+'/console',title:'Open the AtlasMedia Server Console',text:'System'}));
@@ -847,7 +915,7 @@ const APP_JS = String.raw`
     window.scrollTo(0,0);
     var content=el('div');
     view.replaceChildren(content);
-    var fn=currentView==='discover'?viewDiscover:currentView==='library'?viewLibrary:currentView==='history'?viewHistory:viewHome;
+    var fn=currentView==='discover'?viewDiscover:currentView==='search'?viewSearch:currentView==='library'?viewLibrary:currentView==='history'?viewHistory:viewHome;
     fn(content).catch(function(e){
       content.replaceChildren(el('div',{class:'status',text:e.message||'Unable to load this page.'}));
     });

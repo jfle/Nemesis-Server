@@ -206,7 +206,8 @@ async function playerHome(root){
     events.forEach(e=>list.append(el('div',{class:'list-item',text:[e.airDate||e.date,e.seriesTitle||e.title,e.episodeTitle||e.name].filter(Boolean).join(' · ')})));
   }catch(e){list.textContent=e.message}
 }
-function playMedia(item, selectedSeason, selectedEpisode){
+/** onClose runs when the player closes and its page is still open. It receives a promise that settles once progress is saved. */
+function playMedia(item, selectedSeason, selectedEpisode, onClose){
   const video=el('video',{controls:true,playsinline:true,style:'width:100%;max-height:48vh;background:black;border-radius:12px'});
   const url=el('input',{type:'url',placeholder:'Media URL · HLS, DASH or direct video','aria-label':'Media URL'});
   const file=el('input',{type:'file',accept:'video/*,audio/*'});
@@ -232,6 +233,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     video.currentTime=back;
   });
   undo.hidden=true;
+  let saved=Promise.resolve();
   const played=new Set();
   function release(){
     clearTimeout(subTimer);clearTimeout(retryTimer);attempt++;
@@ -381,7 +383,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     try{
       const src=apiUrl(path+'index.m3u8');
       if(window.Hls?.isSupported()){
-        engine=new Hls({startPosition:position||0,maxBufferLength:18,maxMaxBufferLength:30,manifestLoadPolicy:{default:{maxTimeToFirstByteMs:33000,maxLoadTimeMs:35000,timeoutRetry:null,errorRetry:null}},fragLoadPolicy:{default:{maxTimeToFirstByteMs:36000,maxLoadTimeMs:50000,timeoutRetry:null,errorRetry:null}}});
+        engine=new Hls({startPosition:position||0,maxBufferLength:60,maxMaxBufferLength:90,backBufferLength:60,manifestLoadPolicy:{default:{maxTimeToFirstByteMs:33000,maxLoadTimeMs:35000,timeoutRetry:null,errorRetry:null}},fragLoadPolicy:{default:{maxTimeToFirstByteMs:36000,maxLoadTimeMs:50000,timeoutRetry:null,errorRetry:{maxNumRetry:2,retryDelayMs:1000,maxRetryDelayMs:4000}}}});
         engine.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)failed()});
         engine.loadSource(src);engine.attachMedia(video);
       }else{
@@ -403,7 +405,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     if(!target||!started)return;
     const body={...target,eventType,positionSeconds:video.currentTime,deviceId:'nemesis-web'};
     if(Number.isFinite(video.duration))body.durationSeconds=video.duration;
-    api('/viewing/events',{method:'POST',body}).catch(e=>msg.textContent='Progress could not sync. '+e.message);
+    saved=api('/viewing/events',{method:'POST',body}).catch(e=>{msg.textContent='Progress could not sync. '+e.message});
   }
   function stop(){
     stopCasting(true);
@@ -693,6 +695,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
     const current=castState;castState=null;castLastCues='';castNeedsReload=false;
     castRemote.hidden=true;castRemoteBtn.hidden=true;castRemoteInfo=null;castDragging=false;
     castButton.textContent='Cast';castStatus.textContent='';castPanel.style.display='none';castButton.disabled=false;
+    if(current)engine?.startLoad?.();
     if(current&&notifyServer!==false)return api('/cast/stop',{method:'POST',body:{sessionId:current.id}}).catch(()=>{});
   }
   async function loadCastDevices(refresh){
@@ -720,6 +723,8 @@ function playMedia(item, selectedSeason, selectedEpisode){
     const body={device:device.id,title:item?.title||'AtlasMedia',position:Number.isFinite(video.currentTime)?video.currentTime:0,lang:subLang,cues:activeCues(),markers:segments,mode:mode.value};
     if(ticket)body.ticket=ticket;else body.url=direct;
     castPanel.style.display='none';castButton.disabled=true;castStatus.textContent='Starting cast on '+device.name+'…';
+    // The TV and this page share one transcoder. Stop buffering here so they do not pull it to different positions.
+    engine?.stopLoad?.();
     try{
       const result=await api('/cast/start',{method:'POST',body});
       if(!video.isConnected){api('/cast/stop',{method:'POST',body:{sessionId:result.session.id}}).catch(()=>{});return}
@@ -731,7 +736,7 @@ function playMedia(item, selectedSeason, selectedEpisode){
       clearInterval(castTimer);
       castTimer=setInterval(()=>syncCastCues(false),4000);
       openCastRemote();
-    }catch(e){castStatus.textContent='';msg.textContent=e.message;castPanel.style.display=''}
+    }catch(e){engine?.startLoad?.();castStatus.textContent='';msg.textContent=e.message;castPanel.style.display=''}
     finally{castButton.disabled=false}
   }
   const card=openModal(el('div',null,modalHeader(item?.title||'Open media','Space · Play / pause     S · Skip 90 seconds'),
@@ -752,9 +757,18 @@ function playMedia(item, selectedSeason, selectedEpisode){
   document.addEventListener('keydown',keys);
   video.tabIndex=0;
   video.focus({preventScroll:true});
+  // The player gets its own history entry, so Back closes it and stays on the page underneath.
+  const page=location.href;
+  window.history.pushState({player:true},'');
+  const back=()=>closeModal();
+  window.addEventListener('popstate',back);
   const observer=new MutationObserver(()=>{
     if(card.isConnected)return;
+    window.removeEventListener('popstate',back);
+    if(window.history.state?.player)window.history.back();
     observer.disconnect();window.removeEventListener('pagehide',closeStream);document.removeEventListener('keydown',keys);release();stop();castRemote.remove();if(trackURL)URL.revokeObjectURL(trackURL);
+    saved.then(()=>window.dispatchEvent(new Event('atlasmedia:played')));
+    if(onClose&&location.href===page&&!modalRoot.childNodes.length)onClose(saved);
   });
   observer.observe(modalRoot,{childList:true});
   if(item)autoPlay();
