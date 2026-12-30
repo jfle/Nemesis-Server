@@ -106,12 +106,13 @@ const AHEAD=10;
 const BEHIND=12;
 /**
  * Transcode settings that stay faster than real time on a Raspberry Pi 5. Output is always 8-bit, because browsers and
- * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. 4K sources get a smaller picture and
- * cheaper decoding, since decoding alone takes most of the processor. With hardware decoding they need neither.
+ * most Cast devices cannot decode 10-bit H.264, and the bitrate is capped. Sources up to 1080p keep their size. 4K
+ * sources, which only direct casts still use, get a smaller picture: 1280 wide with hardware decoding, and without it
+ * 854 wide with cheaper decoding, since decoding alone then takes most of the processor.
  */
 export function videoSettings(track?:{width?:number,height?:number,pix_fmt?:string},hardware=false){
-  const large=!hardware&&((track?.width||0)>2048||(track?.height||0)>1200);
-  const [width,crf,rate]=large?[854,24,2]:[1280,23,4];
+  const uhd=(track?.width||0)>2048||(track?.height||0)>1200,large=uhd&&!hardware;
+  const [width,crf,rate]=large?[854,24,2]:uhd?[1280,23,4]:[1920,23,6];
   // Asking for hardware frames makes FFmpeg stop when the decoder is unavailable. Otherwise it would silently decode in
   // software with these heavier settings, which is slower than real time for 4K.
   const download=hardware?'hwdownload,format='+(track?.pix_fmt||'yuv420p')+',':'';

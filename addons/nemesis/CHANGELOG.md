@@ -2,7 +2,7 @@
 
 ## 1.23.0
 
-On a Raspberry Pi 5, HEVC video (most 4K files) is now decoded by the Pi's video hardware. 4K sources play at 1280 pixels wide instead of 854, without skipped frames. If the hardware decoder is missing or fails, the server uses software decoding with the previous settings. The add-on asks for access to the video hardware for this. The descriptions of the add-on settings show again; a formatting error had hidden them.
+The browser player now uses only streams up to 1080p, and shows them at up to 1080p instead of 1280 pixels wide. If a title has only larger streams, the player says so, and "Instant only" no longer lists it. On a Raspberry Pi 5, HEVC video is decoded by the Pi's video hardware, which leaves more of the processor free. 4K streams, now used only when casting a title directly, play at 1280 pixels wide instead of 854 and without skipped frames. If the hardware decoder is missing or fails, the server uses software decoding. The add-on asks for access to the video hardware for this. The descriptions of the add-on settings show again; a formatting error had hidden them.
 
 ## 1.22.1
 

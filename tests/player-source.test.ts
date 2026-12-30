@@ -46,8 +46,8 @@ test('paired players share the configured source without receiving its install l
 
 test('transcodes to capped 8-bit video and lowers the cost of 4K sources', () => {
   const hd = videoSettings({ width: 1920, height: 1080 });
-  assert.ok(hd.output.includes('fps=24,scale=min(1280\\,iw):-2:flags=fast_bilinear,format=yuv420p'));
-  assert.equal(hd.output[hd.output.indexOf('-maxrate') + 1], '4M');
+  assert.ok(hd.output.includes('fps=24,scale=min(1920\\,iw):-2:flags=fast_bilinear,format=yuv420p'));
+  assert.equal(hd.output[hd.output.indexOf('-maxrate') + 1], '6M');
   assert.ok(!hd.input.includes('-skip_frame'));
   const uhd = videoSettings({ width: 3840, height: 1600 });
   assert.ok(uhd.output.some(x => x.includes('min(854\\,iw)') && x.includes('format=yuv420p')));
@@ -56,12 +56,14 @@ test('transcodes to capped 8-bit video and lowers the cost of 4K sources', () =>
   assert.deepEqual(videoSettings(), hd);
 });
 
-test('hardware decoding keeps full detail for 4K and is limited to formats the decoder accepts', () => {
+test('hardware decoding gives 4K a larger picture and is limited to formats the decoder accepts', () => {
   const uhd = videoSettings({ width: 3840, height: 2160, pix_fmt: 'yuv420p10le' }, true);
   assert.deepEqual(uhd.input, ['-hwaccel', 'drm', '-hwaccel_output_format', 'drm_prime']);
   assert.ok(uhd.output[1].startsWith('hwdownload,format=yuv420p10le,fps=24,'));
   assert.ok(uhd.output.some(x => x.includes('min(1280\\,iw)') && x.includes('format=yuv420p')));
   assert.equal(uhd.output[uhd.output.indexOf('-maxrate') + 1], '4M');
+  const hd = videoSettings({ width: 1920, height: 1080, pix_fmt: 'yuv420p10le' }, true);
+  assert.ok(hd.output[1].startsWith('hwdownload,format=yuv420p10le,') && hd.output[1].includes('min(1920\\,iw)'));
   assert.ok(hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv420p10le' }));
   assert.ok(hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv420p' }));
   assert.ok(!hardwareTrack({ codec_name: 'hevc', pix_fmt: 'yuv422p10le' }));
