@@ -1632,7 +1632,7 @@ paths:
       summary: Turn a phrase into filters and results
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 300 } } } } }
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 300 }, type: { type: string, enum: [all, movie, series] }, personal: { type: boolean, description: Suggest from the profile's taste when the phrase names no filter } } } } }
       responses:
         "200":
           description: OK

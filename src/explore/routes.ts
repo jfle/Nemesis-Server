@@ -31,8 +31,9 @@ export function registerExploreRoutes(app: App, ai: AiService): void {
   });
 
   app.post('/api/explore/ask', requireAuth(), async (c) => {
-    const text = requiredString(await body(c), 'text', { maxLength: 300 });
-    return c.json(await explore(c).ask(authOf(c).profileId, text, c.req.raw.signal));
+    const input = await body(c);
+    const text = requiredString(input, 'text', { maxLength: 300 });
+    return c.json(await explore(c).ask(authOf(c).profileId, text, c.req.raw.signal, { type: readFilters(input).type, personal: input.personal === true }));
   });
 
   app.put('/api/explore/feedback', requireAuth(), async (c) => {

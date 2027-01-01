@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0
+
+The AI can now choose titles in Search 2.0. It picks from titles the profile has not watched, using what the profile watches and likes, and gives a reason for each. It needs a configured AI provider, which receives the titles, genres and people that describe the profile's taste. Phrases such as "series like Sons of Anarchy on Netflix" now find similar titles. The matching page needs AtlasMedia Player 6.24.0.
+
 ## 1.25.0
 
 Adds the service behind Search 2.0 in the AtlasMedia Player app: one search with combined filters for people, genres, categories, streaming services and years, and suggestions of titles the profile has not watched. Answers to suggestions and saved rows are kept per profile. If an AI provider is configured, it can also interpret phrases; without one, the filters named in the phrase are used. Discover and Search work as before.

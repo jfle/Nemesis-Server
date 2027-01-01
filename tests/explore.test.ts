@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestContext, jsonRequest, seedAccount } from './helpers.js';
-import { readFilters } from '../src/explore/service.js';
+import type { AiService } from '../src/ai/service.js';
+import { ExploreService, readFilters } from '../src/explore/service.js';
 
 const movie = (id: number, title: string, genre_ids: number[], extra = {}) => ({
   id, title, genre_ids, release_date: '2020-01-01', vote_average: 7.5, vote_count: 3000, poster_path: `/p${id}.jpg`,
@@ -78,5 +79,32 @@ test('Saved rows belong to one profile', async () => {
     assert.equal((await jsonRequest(ctx.app, '/api/explore/options', { headers: a.headers })).body.shelves.length, 1);
     assert.deepEqual((await jsonRequest(ctx.app, '/api/explore/options', { headers: b.headers })).body.shelves, []);
     assert.equal((await jsonRequest(ctx.app, '/api/explore/shelves', { method: 'PUT', headers: a.headers, body: { shelves: [{ name: '' }] } })).status, 400);
+  } finally { await ctx.close(); }
+});
+
+test('The AI chooses among unwatched titles, sees the taste of the profile and cannot add a title', async () => {
+  const ctx = await createTestContext({ config: { tmdbReadToken: 'test-read-token' }, fetch: tmdb([]) });
+  try {
+    const me = await seedAccount(ctx.services, ctx.config);
+    const prompts: string[] = [];
+    const ai = { complete: async (_: string, prompt: string) => {
+      prompts.push(prompt);
+      if (prompt.startsWith('Turn')) return '{"type":"all"}';
+      const list = JSON.parse(prompt.slice(prompt.lastIndexOf('List: ') + 6)) as Array<{ n: number; title: string }>;
+      return JSON.stringify({ picks: [{ n: 999, why: 'invented' }, { n: list.find((x) => x.title === 'Robbery')!.n, why: 'Like Heist' }] });
+    } } as unknown as AiService;
+    const explore = new ExploreService(ctx.services.db, ctx.services.metadata, ai);
+    await explore.setFeedback(me.profileId, 'movie', '1', 'like');
+    await explore.setFeedback(me.profileId, 'movie', '3', 'dislike');
+    const out = await explore.ask(me.profileId, 'Choose for me', AbortSignal.timeout(5000), { type: 'movie', personal: true });
+    assert.equal(out.ai, true);
+    assert.deepEqual([out.results[0]!.title, out.results[0]!.why!.note], ['Robbery', 'Like Heist']);
+    assert.ok(!out.results.some((x) => ['Heist', 'Haunted'].includes(x.title)));
+    assert.match(prompts[1]!, /"enjoyed":\["Heist"\],"refused":\["Haunted"\]/);
+
+    // Without an AI answer the button still gives suggestions from the history.
+    const off = await new ExploreService(ctx.services.db, ctx.services.metadata, null).ask(me.profileId, 'Choose for me', AbortSignal.timeout(5000), { personal: true });
+    assert.equal(off.ai, false);
+    assert.ok(off.results.some((x) => x.title === 'Getaway'));
   } finally { await ctx.close(); }
 });
