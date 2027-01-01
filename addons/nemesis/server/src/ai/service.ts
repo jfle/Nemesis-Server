@@ -232,6 +232,21 @@ export class AiService {
     return this.summary(profileId, true);
   }
 
+  /** One short JSON answer from the first provider that replies; null when none is configured. */
+  async complete(profileId: string, prompt: string, requestSignal: AbortSignal): Promise<string | null> {
+    const providers = (await this.providers(profileId)).filter(p => this.available(p));
+    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(25_000)]);
+    const session = 'ses_atlasmedia_' + createHash('sha256').update(profileId).digest('hex').slice(0, 24);
+    for (const provider of providers) {
+      try { return await call(provider, prompt, signal, session); }
+      catch (error) {
+        logEvent('explore', 'warn', `Provider ${provider.id} could not answer`, { provider: provider.id, error: error instanceof Error ? error.message : String(error) });
+        signal.throwIfAborted();
+      }
+    }
+    return null;
+  }
+
   /** Resolve the ordered providers for each request so all clients see changes immediately. */
   async translate(profileId: string, lines: string[], language: string, requestSignal: AbortSignal): Promise<string[]> {
     const providers = (await this.providers(profileId)).filter(p => this.available(p));

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.0
+
+Adds the service behind Search 2.0 in the AtlasMedia Player app: one search with combined filters for people, genres, categories, streaming services and years, and suggestions of titles the profile has not watched. Answers to suggestions and saved rows are kept per profile. If an AI provider is configured, it can also interpret phrases; without one, the filters named in the phrase are used. Discover and Search work as before.
+
 ## 1.24.1
 
 The browser player uses only streams up to 1080p again, like casting. The server shrank 4K streams to 1080p anyway, so they cost processor time and bandwidth without a better picture. If a title has only larger streams, the player says so, and "Instant only" does not list it. TVs and tablets with the AtlasMedia Player app are not affected.

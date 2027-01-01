@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { registerAiRoutes } from './ai/routes.js';
 import { AiService } from './ai/service.js';
+import { registerExploreRoutes } from './explore/routes.js';
 import { setTranslator } from './ai/shared.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerDevRoutes } from './auth/routes.dev.js';
@@ -233,6 +234,7 @@ export function buildApp(options: BuildAppOptions): App {
   ai.sealStoredKeys().catch(error => console.warn('Could not encrypt stored translation keys:', error));
   registerAiRoutes(app, ai);
   setTranslator(ai);
+  registerExploreRoutes(app, ai);
   registerExportRoutes(app);
   registerReleasesRoutes(app);
   registerRealtimeRoutes(app);
@@ -313,6 +315,15 @@ const ENDPOINTS = {
     'DELETE /api/lists/:listId/items/:mediaType/:tmdbId',
   ],
   imports: ['POST /api/import/stremio', 'GET /api/import/jobs'],
+  explore: [
+    'GET /api/explore/options',
+    'GET /api/explore/home',
+    'GET /api/explore/suggest',
+    'POST /api/explore/search',
+    'POST /api/explore/ask',
+    'PUT /api/explore/feedback',
+    'PUT /api/explore/shelves',
+  ],
   metadata: [
     'GET /api/metadata/status',
     'GET /api/metadata/discover',

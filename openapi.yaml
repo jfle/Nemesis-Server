@@ -26,6 +26,7 @@ tags:
   - name: libraries
   - name: viewing
   - name: history
+  - name: explore
   - name: ratings
   - name: lists
   - name: import
@@ -1576,6 +1577,94 @@ paths:
                 properties:
                   enabled: { type: boolean }
                   cacheTtlSeconds: { type: integer }
+
+  /api/explore/options:
+    get:
+      tags: [explore]
+      summary: Filter choices and saved rows for Search 2.0
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+
+  /api/explore/home:
+    get:
+      tags: [explore]
+      summary: Suggestions of unseen titles from the watch history of the profile
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [all, movie, series], default: all } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/explore/suggest:
+    get:
+      tags: [explore]
+      summary: Filters, people and titles that match typed text
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/explore/search:
+    post:
+      tags: [explore]
+      summary: Search with combined filters
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { filters: { type: object, additionalProperties: true }, page: { type: integer, minimum: 1, maximum: 160 } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/explore/ask:
+    post:
+      tags: [explore]
+      summary: Turn a phrase into filters and results
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 300 } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/explore/feedback:
+    put:
+      tags: [explore]
+      summary: Save or clear the answer to a suggestion
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [mediaType, tmdbId, value], properties: { mediaType: { type: string, enum: [movie, series] }, tmdbId: { type: string }, value: { type: [string, "null"], enum: [like, dislike, seen, null] } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/explore/shelves:
+    put:
+      tags: [explore]
+      summary: Replace the saved rows of the profile
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [shelves], properties: { shelves: { type: array, maxItems: 20, items: { type: object, additionalProperties: true } } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /api/metadata/discover:
     get:

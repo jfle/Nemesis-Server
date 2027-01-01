@@ -325,6 +325,17 @@ export class MetadataService {
     return match.tmdbId;
   }
 
+  /** A TMDB response as sent, for Explore. */
+  async raw(path: string, params: Record<string, string> = {}, cache = true): Promise<Record<string, unknown> | null> {
+    if (!cache) return this.request(path, params);
+    return (await this.cached('raw:' + path + '?' + new URLSearchParams(params), () => this.request(path, params))).value;
+  }
+
+  /** Caches a value built from uncached requests under `key`. */
+  async cachedValue<T>(key: string, loader: () => Promise<T | null>): Promise<T | null> {
+    return (await this.cached(key, loader)).value;
+  }
+
   // ---------------------------------------------------------------- internals
 
   private async cached<T>(key: string, loader: () => Promise<T | null>): Promise<{ value: T | null; cached: boolean }> {
