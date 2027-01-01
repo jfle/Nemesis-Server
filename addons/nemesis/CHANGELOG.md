@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.27.0
+
+Home and Search 2.0 now share personalized picks. Starting a title removes it from suggestions without treating it as a like. Completed titles, feedback and ratings help shape future picks. Where movie history is exclusively in English, recommendations favour English originals without limiting direct title searches.
+
+When AI is configured, the provider receives descriptions and viewing preferences to compare tone, themes and character dynamics and explain its choices in Greek. Use Player 6.26.0 for the new Home row.
+
 ## 1.26.0
 
 The AI can now choose titles in Search 2.0. It picks from titles the profile has not watched, using what the profile watches and likes, and gives a reason for each. It needs a configured AI provider, which receives the titles, genres and people that describe the profile's taste. Phrases such as "series like Sons of Anarchy on Netflix" now find similar titles. The matching page needs AtlasMedia Player 6.24.0.

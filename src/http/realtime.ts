@@ -16,10 +16,12 @@ async function changeSignature(db: Database, profileId: string): Promise<string>
        (SELECT COALESCE(MAX(i.updated_at), '') FROM library_items i JOIN libraries l ON l.id = i.library_id WHERE l.profile_id = ?) || '|' ||
        (SELECT COUNT(*) FROM viewing_events WHERE profile_id = ?) || '|' ||
        (SELECT COALESCE(MAX(recorded_at), '') FROM viewing_events WHERE profile_id = ?) || '|' ||
+       (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM explore_feedback WHERE profile_id = ?) || '|' ||
+       (SELECT COUNT(*) || ':' || COALESCE(MAX(rated_at), '') FROM ratings WHERE profile_id = ?) || '|' ||
        (SELECT COUNT(*) FROM notifications WHERE profile_id = ? AND read_at IS NULL) || '|' ||
        (SELECT COALESCE(MAX(updated_at), '') FROM lists WHERE profile_id = ?) || '|' ||
        (SELECT COALESCE(MAX(updated_at), '') FROM profile_settings WHERE profile_id = ?) AS sig`,
-    [profileId, profileId, profileId, profileId, profileId, profileId, profileId, profileId],
+    [profileId, profileId, profileId, profileId, profileId, profileId, profileId, profileId, profileId, profileId],
   );
   return row?.sig ?? '';
 }

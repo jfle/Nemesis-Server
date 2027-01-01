@@ -100,7 +100,8 @@ test('The AI chooses among unwatched titles, sees the taste of the profile and c
     assert.equal(out.ai, true);
     assert.deepEqual([out.results[0]!.title, out.results[0]!.why!.note], ['Robbery', 'Like Heist']);
     assert.ok(!out.results.some((x) => ['Heist', 'Haunted'].includes(x.title)));
-    assert.match(prompts[1]!, /"enjoyed":\["Heist"\],"refused":\["Haunted"\]/);
+    assert.equal(prompts.length, 1); // The generic button needs ranking only, not filter extraction.
+    assert.match(prompts[0]!, /"enjoyed":\["Heist"\],"refused":\["Haunted"\]/);
 
     // Without an AI answer the button still gives suggestions from the history.
     const off = await new ExploreService(ctx.services.db, ctx.services.metadata, null).ask(me.profileId, 'Choose for me', AbortSignal.timeout(5000), { personal: true });
@@ -125,5 +126,108 @@ test('The taste panel names the actors seen most in a style, and one of several 
     await explore.search(me.profileId, readFilters({ type: 'movie', people, anyPerson: true }), 1);
     await explore.search(me.profileId, readFilters({ type: 'movie', people }), 1);
     assert.deepEqual(calls.map((u) => u.searchParams.get('with_people')).filter(Boolean).filter((x) => x!.includes('51')), ['50|51', '50,51']);
+  } finally { await ctx.close(); }
+});
+async function play(db: import('../src/db/types.js').Database, profile: string, id: number, event = 'watched') {
+  const at = new Date().toISOString();
+  await db.execute(`INSERT INTO viewing_events (id,profile_id,media_type,tmdb_id,event_type,occurred_at,recorded_at)
+    VALUES (?,?,'movie',?,?,?,?)`, [String(id), profile, String(id), event, at, at]);
+}
+
+test('Playback starts exclude titles without training; warm profiles react to viewing and feedback', async () => {
+  const ctx = await createTestContext({ config: { tmdbReadToken: 'test' }, fetch: tmdb([]) });
+  try {
+    const { profileId: id } = await seedAccount(ctx.services, ctx.config);
+    const service = new ExploreService(ctx.services.db, ctx.services.metadata, null);
+    const page = () => service.home(id, 'movie');
+    const titles = async () => { const h = await page(); return [h.hero, ...h.rows.flatMap(r => r.items)].map(c => c?.title); };
+    await play(ctx.services.db, id, 1, 'start');
+    assert.equal((await page()).history, 'none');
+    assert.ok(!(await titles()).includes('Heist'));
+    await play(ctx.services.db, id, 2);
+    assert.ok(!(await titles()).includes('Getaway'));
+    await new ExploreService(ctx.services.db, ctx.services.metadata, null).setFeedback(id, 'movie', '3', 'dislike');
+    assert.ok(!(await titles()).includes('Haunted'));
+    assert.ok((await titles()).includes('Robbery'));
+  } finally { await ctx.close(); }
+});
+test('Home and personal asks use descriptions, restrict language, and refresh ranked catalog without hiding explicit searches', async () => {
+  const foreign = { ...movie(5, 'Other', [80]), original_language: 'hi', origin_country: ['IN'] };
+  const fresh = movie(6, 'New arrival', [18]);
+  let released = false;
+  const fetcher = tmdb([]);
+  const ctx = await createTestContext({ config: { tmdbReadToken: 'test' }, fetch: async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/discover/movie')) return Response.json({ total_pages: 1, results: [...TITLES, foreign, ...(released ? [fresh] : [])] });
+    if (path.endsWith('/search/movie')) return Response.json({ total_pages: 1, results: [foreign] });
+    for (const film of [foreign, fresh]) if (path.endsWith('/movie/' + film.id)) return Response.json({ ...film, imdb_id: 'tt000000' + film.id });
+    const response = await fetcher(url);
+    if (!path.endsWith('/movie/1')) return response;
+    return Response.json({ ...(await response.json() as object), overview: 'A slow burn about loyalty', recommendations: { results: [foreign, TITLES[2]] } });
+  } });
+  try {
+    const { profileId: id } = await seedAccount(ctx.services, ctx.config);
+    const prompts: string[] = [];
+    const ai = { complete: async (_: string, prompt: string) => {
+      if (prompt.startsWith('Turn')) return '{}';
+      prompts.push(prompt);
+      return JSON.stringify({ picks: [{ n: 0, why: 'Το δίλημμα πίστης θυμίζει το Heist.' }] });
+    } } as unknown as AiService;
+    const service = new ExploreService(ctx.services.db, ctx.services.metadata, ai);
+    for (const film of [1, 2, 4]) await play(ctx.services.db, id, film);
+    const page = () => service.home(id, 'movie');
+    const first = await page();
+    assert.equal(first.hero?.title, 'Haunted');
+    assert.match(first.hero?.why?.note ?? '', /Heist/);
+    assert.ok(!first.rows.flatMap(r => r.items).some(c => c.title === 'Other'));
+    await page(); assert.equal(prompts.length, 1);
+    assert.match(prompts[0]!, /slow burn about loyalty/);
+    assert.match(prompts[0]!, /Lead Actor/);
+    assert.match(prompts[0]!, /US/);
+    assert.doesNotMatch(prompts[0]!, /"Other"/);
+    const ask = await service.ask(id, 'Διάλεξε για μένα', AbortSignal.timeout(5000), { personal: true, type: 'movie' });
+    assert.deepEqual(ask.results.map(c => c.title), ['Haunted']);
+    const explicit = await service.search(id, readFilters({ type: 'movie', text: 'Other' }), 1);
+    assert.equal(explicit.results[0]?.title, 'Other');
+    released = true;
+    const clock = Date.now;
+    try {
+      Date.now = () => clock() + 11 * 60_000;
+      const refreshed = await page();
+      assert.ok([refreshed.hero, ...refreshed.rows.flatMap(r => r.items)].some(c => c?.title === 'New arrival'));
+      await play(ctx.services.db, id, 3);
+      assert.equal((await page()).hero?.title, 'New arrival');
+      const again = await service.ask(id, 'Διάλεξε για μένα', AbortSignal.timeout(5000), { personal: true, type: 'movie' });
+      assert.deepEqual(again.results.map(c => c.title), ['New arrival']);
+      const fallback = await new ExploreService(ctx.services.db, ctx.services.metadata, null).home(id, 'movie');
+      assert.deepEqual([fallback.hero, ...fallback.rows.flatMap(r => r.items)].map(c => c?.title), ['New arrival']);
+    } finally { Date.now = clock; }
+  } finally { await ctx.close(); }
+});
+
+test('The existing signed-in event feed notifies other players about feedback and ratings', { timeout: 18000 }, async () => {
+  const ctx = await createTestContext();
+  try {
+    const { profileId, headers } = await seedAccount(ctx.services, ctx.config);
+    const stream = await ctx.app.request('/api/events', { headers });
+    const reader = stream.body!.getReader();
+    const decoder = new TextDecoder();
+    const expectEvent = async (name: string) => {
+      let text = '';
+      while (!text.includes(`event: ${name}`)) {
+        const chunk = await reader.read();
+        assert.ok(!chunk.done);
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+    };
+    try {
+      await expectEvent('ready');
+      const service = new ExploreService(ctx.services.db, ctx.services.metadata, null);
+      await service.setFeedback(profileId, 'movie', '1', 'like');
+      await expectEvent('change');
+      await ctx.services.db.execute(`INSERT INTO ratings (profile_id, media_type, tmdb_id, rating, rated_at)
+        VALUES (?, 'movie', '2', 9, ?)`, [profileId, new Date().toISOString()]);
+      await expectEvent('change');
+    } finally { await reader.cancel(); }
   } finally { await ctx.close(); }
 });
