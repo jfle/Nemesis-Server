@@ -37,6 +37,7 @@ export const THEMES: Record<string, ExploreTheme> = {
   space: { label: 'Space', el: 'Διάστημα', words: ['space', 'space travel', 'astronaut', 'space exploration'], names: ['space', 'διάστημα'] },
   heist: { label: 'Heists', el: 'Ληστείες', words: ['heist', 'bank robbery', 'robbery'], names: ['heist', 'heists', 'ληστεία', 'ληστείες'] },
   spy: { label: 'Spies', el: 'Κατάσκοποι', words: ['spy', 'espionage', 'secret agent'], names: ['spy', 'spies', 'κατάσκοποι', 'κατασκοπεία'] },
+  biography: { label: 'Biographies', el: 'Βιογραφικά', parent: 'truestory', words: ['biography', 'biopic'], names: ['biography', 'biographies', 'biopic', 'βιογραφία', 'βιογραφίες', 'βιογραφικό', 'βιογραφικά', 'βιογραφική', 'βιογραφικές'] },
   truestory: { label: 'True stories', el: 'Αληθινές ιστορίες', words: ['based on true story', 'biography'], names: ['true story', 'αληθινή ιστορία', 'αληθινές ιστορίες'] },
 };
 

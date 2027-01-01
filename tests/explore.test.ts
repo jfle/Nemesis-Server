@@ -108,3 +108,22 @@ test('The AI chooses among unwatched titles, sees the taste of the profile and c
     assert.ok(off.results.some((x) => x.title === 'Getaway'));
   } finally { await ctx.close(); }
 });
+
+test('The taste panel names the actors seen most in a style, and one of several people is enough', async () => {
+  const calls: URL[] = [];
+  const ctx = await createTestContext({ config: { tmdbReadToken: 'test-read-token' }, fetch: tmdb(calls) });
+  try {
+    const me = await seedAccount(ctx.services, ctx.config);
+    const explore = new ExploreService(ctx.services.db, ctx.services.metadata, null);
+    for (const id of ['1', '2', '4']) await explore.setFeedback(me.profileId, 'movie', id, 'like');
+    await explore.setFeedback(me.profileId, 'movie', '3', 'dislike');
+    const { taste } = await explore.home(me.profileId, 'movie');
+    assert.deepEqual(taste.styles.map((s) => [s.id, s.titles]), [['crime', 3]]); // two thrillers are too few, a refused title does not count
+    assert.deepEqual(taste.styles[0]!.people.map((p) => [p.name, p.titles.length]), [['Lead Actor', 3]]);
+
+    const people = [{ id: 50, name: 'A' }, { id: 51, name: 'B' }];
+    await explore.search(me.profileId, readFilters({ type: 'movie', people, anyPerson: true }), 1);
+    await explore.search(me.profileId, readFilters({ type: 'movie', people }), 1);
+    assert.deepEqual(calls.map((u) => u.searchParams.get('with_people')).filter(Boolean).filter((x) => x!.includes('51')), ['50|51', '50,51']);
+  } finally { await ctx.close(); }
+});
